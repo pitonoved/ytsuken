@@ -3,21 +3,13 @@
 import json
 import os
 from dataclasses import dataclass
-from enum import StrEnum
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-
-
-class Trigger(StrEnum):
-    SPACE_OR_ENTER = "space-or-enter"
-    SPACE = "space"
-    ENTER = "enter"
 
 
 @dataclass(frozen=True)
 class Preferences:
     automatic: bool = True
-    trigger: Trigger = Trigger.SPACE_OR_ENTER
 
 
 def settings_path() -> Path:
@@ -39,11 +31,7 @@ def load_preferences(path: Path) -> Preferences:
     automatic = data.get("automatic", True)
     if type(automatic) is not bool:
         raise ValueError("В файле настроек неверное значение автокоррекции.")
-    try:
-        trigger = Trigger(data.get("trigger", Trigger.SPACE_OR_ENTER))
-    except ValueError as error:
-        raise ValueError("В файле настроек неверное условие исправления.") from error
-    return Preferences(automatic, trigger)
+    return Preferences(automatic)
 
 
 def save_preferences(path: Path, preferences: Preferences) -> None:
@@ -51,7 +39,7 @@ def save_preferences(path: Path, preferences: Preferences) -> None:
     with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as pending:
         temporary = Path(pending.name)
         try:
-            json.dump({"automatic": preferences.automatic, "trigger": preferences.trigger}, pending, indent=2)
+            json.dump({"automatic": preferences.automatic}, pending, indent=2)
             pending.write("\n")
             pending.close()
             temporary.replace(path)

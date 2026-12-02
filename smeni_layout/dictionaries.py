@@ -8,7 +8,7 @@ from contextlib import ExitStack, contextmanager
 from ctypes.util import find_library
 from pathlib import Path
 
-from .core import Corrector
+from .core import EARLY_WORD_LENGTH, LETTERS, Corrector, Layout
 
 DEFAULT_DIRECTORIES = (Path("/usr/share/hunspell"), Path("/usr/share/myspell/dicts"))
 
@@ -38,7 +38,7 @@ def _hunspell_library() -> ctypes.CDLL:
 
 
 @contextmanager
-def _dictionary(library: ctypes.CDLL, stem: Path) -> Iterator[Callable[[str], bool]]:
+def _dictionary(library: ctypes.CDLL, stem: Path, layout: Layout) -> Iterator[tuple[Callable[[str], bool], set[str]]]:
     handle = library.Hunspell_create(
         os.fsencode(stem.with_suffix(".aff")), os.fsencode(stem.with_suffix(".dic"))
     )
@@ -55,7 +55,14 @@ def _dictionary(library: ctypes.CDLL, stem: Path) -> Iterator[Callable[[str], bo
                 return False
             return library.Hunspell_spell(handle, encoded) > 0
 
-        yield spell
+        prefixes = set()
+        with stem.with_suffix(".dic").open(encoding=encoding) as words:
+            for entry in words:
+                # Словарная запись может оканчиваться флагами и данными морфологии.
+                prefix = entry.lower()[:EARLY_WORD_LENGTH]
+                if len(prefix) == EARLY_WORD_LENGTH and LETTERS[layout].fullmatch(prefix):
+                    prefixes.add(prefix)
+        yield spell, prefixes
     finally:
         library.Hunspell_destroy(handle)
 
@@ -67,7 +74,6 @@ def load_corrector(extra_directories: Sequence[Path] = ()) -> Iterator[Corrector
     russian = _dictionary_path("ru_RU", directories)
     library = _hunspell_library()
     with ExitStack() as stack:
-        yield Corrector(
-            stack.enter_context(_dictionary(library, english)),
-            stack.enter_context(_dictionary(library, russian)),
-        )
+        spell_en, prefixes_en = stack.enter_context(_dictionary(library, english, Layout.EN))
+        spell_ru, prefixes_ru = stack.enter_context(_dictionary(library, russian, Layout.RU))
+        yield Corrector(spell_en, spell_ru, {Layout.EN: prefixes_en, Layout.RU: prefixes_ru})

@@ -44,7 +44,7 @@ class DesktopSession(QObject):
         return self._service is not None and self._current_engine == ENGINE_NAME
 
     @property
-    def layout(self) -> Layout:
+    def layout(self) -> Layout | None:
         return self._input.layout if self._input else Layout.EN
 
     def update_preferences(self, preferences: Preferences) -> None:

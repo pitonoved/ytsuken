@@ -6,14 +6,18 @@ import os
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import zipapp
 from pathlib import Path
 from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from smeni_layout import APP_NAME, ENGINE_NAME
+
 PYTHON = Path("/usr/bin/python3")
-NAME = "smeni-layout"
+NAME = ENGINE_NAME
 RUNTIME_FILES = {
     "usr/bin/ibus-daemon": "ibus-daemon",
     "usr/libexec/ibus-engine-simple": "ibus-engine-simple",
@@ -36,11 +40,15 @@ def put(path: Path, data: bytes, mode: int = 0o644) -> None:
             temporary.unlink(missing_ok=True)
 
 
-def desktop_entry(path: Path, name: str, program: Path, extra: str) -> None:
+def desktop_entry(path: Path, name: str, program: Path, icon: Path, extra: str) -> None:
     command = str(program).replace("%", "%%")
     command = "".join("\\" + char if char in '\\"`$' else char for char in command)
     command = command.replace("\\", "\\\\")
-    text = f'[Desktop Entry]\nType=Application\nName={name}\nExec="{command}"\nIcon={NAME}\nTerminal=false\n{extra}'
+    icon_value = str(icon).translate(str.maketrans({"\\": "\\\\", "\n": "\\n", "\r": "\\r", "\t": "\\t"}))
+    text = (
+        f'[Desktop Entry]\nType=Application\nName={name}\nExec="{command}"\n'
+        f"Icon={icon_value}\nTerminal=false\n{extra}"
+    )
     put(path, text.encode())
 
 
@@ -111,17 +119,18 @@ def install(data: Path, bin_dir: Path, ibus_root: Path | None) -> str:
 
     executable = bin_dir / NAME
     put(executable, launcher(bundle, ibus_root is not None), 0o755)
-    desktop_entry(data / "applications" / f"{NAME}.desktop", "Смени раскладку", executable,
+    icon = data / "icons/hicolor/scalable/apps" / f"{NAME}.svg"
+    put(icon, (ROOT / "packaging" / f"{NAME}.svg").read_bytes())
+    desktop_entry(data / "applications" / f"{NAME}.desktop", APP_NAME, executable, icon,
                   "GenericName=Keyboard layout switcher\nGenericName[ru]=Переключатель раскладки\nCategories=Utility;\n")
-    put(data / "icons/hicolor/scalable/apps" / f"{NAME}.svg", (ROOT / "packaging" / f"{NAME}.svg").read_bytes())
     if ibus_root is not None:
-        desktop_entry(data / "applications" / f"{NAME}-ibus.desktop", "IBus Wayland — Смени раскладку",
-                      bundle / "kde-ibus", "NoDisplay=true\nX-KDE-Wayland-VirtualKeyboard=true\n")
+        desktop_entry(data / "applications" / f"{NAME}-ibus.desktop", f"IBus Wayland — {APP_NAME}",
+                      bundle / "kde-ibus", icon, "NoDisplay=true\nX-KDE-Wayland-VirtualKeyboard=true\n")
     return version
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Установка «Смени раскладку» для текущего пользователя.")
+    parser = argparse.ArgumentParser(description=f"Установка «{APP_NAME}» для текущего пользователя.")
     parser.add_argument("--bin-dir", type=Path, default=Path.home() / ".local/bin")
     parser.add_argument("--ibus-root", type=Path, help="каталог с извлечёнными пакетами IBus для KDE Wayland")
     args = parser.parse_args()
@@ -132,7 +141,7 @@ def main() -> None:
         version = install(data, args.bin_dir.resolve(), args.ibus_root)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         parser.exit(1, f"Не удалось установить приложение. {error}\n")
-    print(f"Смени раскладку {version} установлена в {data / NAME}.")
+    print(f"{APP_NAME} {version} установлен в {data / NAME}.")
 
 
 if __name__ == "__main__":

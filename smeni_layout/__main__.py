@@ -4,14 +4,14 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import __version__
+from . import APP_NAME, __version__
 from .core import Corrector, Layout
 from .dictionaries import load_corrector
 from .settings import load_preferences, settings_path
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Смени раскладку — автокоррекция EN ↔ RU для Linux.")
+    parser = argparse.ArgumentParser(description=f"{APP_NAME} — автокоррекция EN ↔ RU для Linux.")
     parser.add_argument("--version", action="version", version=f"smeni-layout {__version__}")
     parser.add_argument("--dictionary-dir", action="append", type=Path, default=[], help="каталог словарей Hunspell")
     commands = parser.add_subparsers(dest="command")
@@ -59,7 +59,7 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         return 0
     except (RuntimeError, OSError, LookupError, ValueError) as error:
-        print(f"Смени раскладку — {error}", file=sys.stderr)
+        print(f"{APP_NAME} — {error}", file=sys.stderr)
         return 1
     return 0
 

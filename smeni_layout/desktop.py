@@ -2,26 +2,22 @@
 
 import os
 import sys
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 from PyQt6.QtCore import QEvent, QLockFile, QPointF, QRectF, QSignalBlocker, QSize, QStandardPaths, Qt
 from PyQt6.QtGui import QAction, QColor, QFont, QIcon, QPainter, QPalette, QPen, QPixmap
+from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QMenu,
+    QApplication, QCheckBox, QFrame, QHBoxLayout, QLabel, QMenu,
     QPushButton, QSystemTrayIcon, QVBoxLayout, QWidget,
 )
 
+from . import APP_NAME, ENGINE_NAME
 from .desktop_session import DesktopSession
-from .settings import Trigger, settings_path
-
-APP_NAME = "Смени раскладку"
-TRIGGER_LABELS = {
-    Trigger.SPACE_OR_ENTER: "Пробела или Enter",
-    Trigger.SPACE: "Только пробела",
-    Trigger.ENTER: "Только Enter",
-}
+from .settings import settings_path
 
 
 @dataclass(frozen=True)
@@ -124,20 +120,6 @@ class Switch(QCheckBox):
         painter.drawEllipse(QRectF(26 if self.isChecked() else 9, 14, 16, 16))
 
 
-class TriggerComboBox(QComboBox):
-    def paintEvent(self, event) -> None:
-        super().paintEvent(event)
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        color = self.palette().color(QPalette.ColorRole.ButtonText)
-        pen = QPen(color, 1.6)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        painter.setPen(pen)
-        x, y = self.width() - 13, self.height() / 2
-        painter.drawLine(QPointF(x - 4, y - 2), QPointF(x, y + 2))
-        painter.drawLine(QPointF(x, y + 2), QPointF(x + 4, y - 2))
-
-
 class SettingsWindow(QWidget):
     def __init__(self, session: DesktopSession):
         super().__init__()
@@ -184,27 +166,25 @@ class SettingsWindow(QWidget):
 
         self.automatic = Switch()
         self.automatic.toggled.connect(lambda value: session.update_preferences(replace(session.preferences, automatic=value)))
-        self.trigger = TriggerComboBox()
-        for value, label in TRIGGER_LABELS.items():
-            self.trigger.addItem(label, value)
-        self.trigger.setAccessibleName("Исправлять после")
-        self.trigger.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.trigger.currentIndexChanged.connect(self._change_trigger)
 
         section = QVBoxLayout()
         section.setSpacing(8)
         section.addWidget(text("Параметры ввода", "section"))
         input_card, input_layout = card()
         input_layout.addLayout(self._row("Автоматическая смена раскладки", self.automatic,
-                                        "Исправляет слово и меняет язык дальнейшего ввода."))
-        self._divider(input_layout)
-        input_layout.addLayout(self._row("Исправлять после", self.trigger))
+                                        "Исправляет слово во время набора и меняет раскладку."))
         self._divider(input_layout)
         keys = QHBoxLayout()
         keys.setSpacing(4)
         for key in ("Ctrl", "Shift", "Пробел"):
             keys.addWidget(text(key, "key"))
         input_layout.addLayout(self._row("Ручное переключение", keys))
+        self._divider(input_layout)
+        undo_keys = QHBoxLayout()
+        undo_keys.setSpacing(4)
+        undo_keys.addWidget(text("Shift", "key"))
+        undo_keys.addWidget(text("дважды", "muted"))
+        input_layout.addLayout(self._row("Отмена автопереключения", undo_keys))
         section.addWidget(input_card)
         self.error = text(role="error")
         section.addWidget(self.error)
@@ -247,10 +227,6 @@ class SettingsWindow(QWidget):
         separator.setFixedHeight(1)
         layout.addWidget(separator)
 
-    def _change_trigger(self, _index: int) -> None:
-        trigger = Trigger(self.trigger.currentData())
-        self.session.update_preferences(replace(self.session.preferences, trigger=trigger))
-
     def _apply_theme(self) -> None:
         theme = DARK if QApplication.palette().color(QPalette.ColorRole.Window).lightness() < 128 else LIGHT
         self.automatic.theme = theme
@@ -267,16 +243,13 @@ class SettingsWindow(QWidget):
                          border-radius: 5px; padding: 3px 6px; }}
             QFrame#card {{ background: {theme.card}; border: 1px solid {theme.border}; border-radius: 12px; }}
             QFrame#separator {{ background: {theme.border}; }}
-            QPushButton, QComboBox {{ background: {theme.control}; color: {theme.text};
+            QPushButton {{ background: {theme.control}; color: {theme.text};
                 border: 1px solid {theme.border}; border-radius: 7px; padding: 7px 12px; min-height: 24px; }}
-            QComboBox {{ padding-right: 28px; }}
-            QComboBox::drop-down {{ width: 23px; border: 0; }}
-            QComboBox::down-arrow {{ width: 0; height: 0; }}
-            QPushButton:hover, QComboBox:hover {{ border-color: {theme.focus}; }}
-            QPushButton:focus, QComboBox:focus {{ border: 2px solid {theme.focus}; padding-left: 11px; }}
+            QPushButton:hover {{ border-color: {theme.focus}; }}
+            QPushButton:focus {{ border: 2px solid {theme.focus}; padding-left: 11px; }}
             QPushButton#primary {{ background: {theme.accent}; color: white; font-weight: 600; }}
             QPushButton#primary:hover {{ background: {theme.hover}; }}
-            QPushButton#primary:disabled, QComboBox:disabled {{ background: {theme.control}; color: {theme.muted}; }}
+            QPushButton#primary:disabled {{ background: {theme.control}; color: {theme.muted}; }}
         """)
 
     def refresh(self) -> None:
@@ -285,21 +258,22 @@ class SettingsWindow(QWidget):
             title, detail = "Переключение метода ввода…", "Ожидаем ответ IBus."
         elif session.active:
             title = "Автокоррекция включена" if session.preferences.automatic else "Автокоррекция на паузе"
-            language = "русская" if session.layout == "ru" else "английская"
-            detail = f"Текущая раскладка — {language}"
+            if session.layout is None:
+                detail = "В KDE выбрана раскладка вне пары EN/RU."
+            else:
+                language = "русская" if session.layout == "ru" else "английская"
+                detail = f"Текущая раскладка — {language}"
         else:
             title, detail = "Метод ввода не подключён", "Подключите IBus для работы автокоррекции."
         self.status_title.setText(title)
         self.status_detail.setText(session.connection_error or detail)
-        mark = session.layout.upper() if session.active else ""
-        color = "#006b65" if session.active and session.preferences.automatic else "#526675"
+        mark = session.layout.upper() if session.active and session.layout else ""
+        color = "#006b65" if mark and session.preferences.automatic else "#526675"
         self.status_icon.setPixmap(icon(mark, background=color).pixmap(QSize(32, 32), self.devicePixelRatioF()))
         self.connection.setText("Отключить" if session.active else "Подключить")
         self.connection.setEnabled(not session.busy)
-        with QSignalBlocker(self.automatic), QSignalBlocker(self.trigger):
+        with QSignalBlocker(self.automatic):
             self.automatic.setChecked(session.preferences.automatic)
-            self.trigger.setCurrentIndex(self.trigger.findData(session.preferences.trigger))
-            self.trigger.setEnabled(session.preferences.automatic)
         self.error.setText(session.settings_error)
         self.error.setVisible(bool(session.settings_error))
         self.tray_hint.setVisible(QSystemTrayIcon.isSystemTrayAvailable())
@@ -354,12 +328,14 @@ class Tray(QSystemTrayIcon):
 
     def refresh(self) -> None:
         session = self._session
-        mark = session.layout.upper() if session.active else ""
-        color = "#006b65" if session.active and session.preferences.automatic else "#526675"
+        mark = session.layout.upper() if session.active and session.layout else ""
+        color = "#006b65" if mark and session.preferences.automatic else "#526675"
         self.setIcon(icon(mark, background=color))
-        if session.active:
+        if mark:
             status = "автокоррекция включена" if session.preferences.automatic else "автокоррекция на паузе"
             status = f"{mark} · {status}"
+        elif session.active:
+            status = "в KDE выбрана раскладка вне пары EN/RU"
         else:
             status = "метод ввода не подключён"
         self.setToolTip(f"{APP_NAME} — {status}")
@@ -369,31 +345,64 @@ class Tray(QSystemTrayIcon):
         self._connection.setEnabled(not session.busy)
 
 
+def _activate_running(socket_path: str) -> bool:
+    # При одновременном запуске первый процесс может ещё готовить окно.
+    deadline = time.monotonic() + 1.5
+    while time.monotonic() < deadline:
+        client = QLocalSocket()
+        client.connectToServer(socket_path)
+        if client.waitForConnected(100):
+            client.disconnectFromServer()
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def _open_settings_on_connection(server: QLocalServer, tray: Tray) -> None:
+    while server.hasPendingConnections():
+        connection = server.nextPendingConnection()
+        connection.disconnectFromServer()
+        connection.deleteLater()
+    tray.open_settings()
+
+
 def run(dictionaries: Sequence[Path], *, tray_only: bool = False) -> int:
     if not any(os.environ.get(key) for key in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM")):
         raise RuntimeError("Для окна настроек нужен графический сеанс Linux.")
     app = QApplication([sys.argv[0]])
     app.setApplicationName(APP_NAME)
-    app.setDesktopFileName("smeni-layout")
+    app.setDesktopFileName(ENGINE_NAME)
     app.setWindowIcon(icon())
     app.setQuitOnLastWindowClosed(False)
 
     runtime = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.RuntimeLocation))
-    lock = QLockFile(str(runtime / "smeni-layout.lock"))
+    lock = QLockFile(str(runtime / f"{ENGINE_NAME}.lock"))
+    socket_path = str(runtime / f"{ENGINE_NAME}-gui.sock")
     lock.setStaleLockTime(0)
     if not lock.tryLock():
         if lock.error() == QLockFile.LockError.LockFailedError:
-            raise RuntimeError("Приложение уже запущено. Откройте настройки через значок в трее.")
-        raise RuntimeError("Не удалось создать файл блокировки в каталоге сеанса.")
+            if tray_only or _activate_running(socket_path):
+                return 0
+            if not lock.tryLock():
+                raise RuntimeError("Откройте запущенное приложение через значок в трее.")
+        else:
+            raise RuntimeError("Не удалось создать файл блокировки в каталоге сеанса.")
 
     session = DesktopSession(settings_path(), dictionaries, app)
     window = SettingsWindow(session)
     tray = Tray(session, window)
-    if not tray_only or not QSystemTrayIcon.isSystemTrayAvailable():
-        window.show()
+    server = QLocalServer(app)
     try:
+        QLocalServer.removeServer(socket_path)
+        server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
+        if not server.listen(socket_path):
+            raise RuntimeError(f"Не удалось настроить открытие окна из панели KDE. {server.errorString()}")
+        server.newConnection.connect(lambda: _open_settings_on_connection(server, tray))
+        if not tray_only or not QSystemTrayIcon.isSystemTrayAvailable():
+            window.show()
         return app.exec()
     finally:
+        server.close()
         tray.hide()
         session.close()
         lock.unlock()
