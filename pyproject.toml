@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "smeni-layout"
+dynamic = ["version"]
+description = "Automatic Russian and English keyboard layout correction for Linux"
+readme = "README.md"
+requires-python = ">=3.11"
+
+[project.scripts]
+smeni-layout = "smeni_layout.__main__:main"
+
+[tool.setuptools]
+packages = ["smeni_layout"]
+
+[tool.setuptools.dynamic]
+version = {attr = "smeni_layout.__version__"}
