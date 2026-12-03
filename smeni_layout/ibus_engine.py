@@ -24,7 +24,6 @@ BUS_NAME_PRIMARY_OWNER = 1
 MOD = IBus.ModifierType
 SHORTCUT_MASK = MOD.CONTROL_MASK | MOD.MOD1_MASK | MOD.MOD4_MASK | MOD.MOD5_MASK
 SHORTCUT_MASK |= MOD.SUPER_MASK | MOD.HYPER_MASK | MOD.META_MASK
-MANUAL_SWITCH_MASK = MOD.CONTROL_MASK | MOD.SHIFT_MASK
 SHIFT_KEYS = frozenset((IBus.KEY_Shift_L, IBus.KEY_Shift_R))
 SHIFT_TAP_INTERVAL = 0.5
 KDE_SHIFT_RELEASE_DELAY_MS = 20
@@ -259,10 +258,6 @@ class LayoutEngine(IBus.Engine):
         if layout is None:
             self._clear_word()
             return False
-        modifiers = state & (MANUAL_SWITCH_MASK | SHORTCUT_MASK)
-        if self._ordinary_field and keyval == IBus.KEY_space and modifiers == MANUAL_SWITCH_MASK:
-            self._clear_word()
-            return self._input.set_layout(layout.other())
         if state & SHORTCUT_MASK:
             self._clear_word()
             return False

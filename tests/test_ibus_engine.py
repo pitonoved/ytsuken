@@ -48,6 +48,16 @@ class FieldProbe(LayoutEngine):
                 self.publish()
 
 
+class ShortcutTests(unittest.TestCase):
+    def test_ctrl_shift_space_passes_through_without_switching_layout(self):
+        field = FieldProbe()
+        modifiers = MOD.CONTROL_MASK | MOD.SHIFT_MASK
+        self.assertFalse(field.do_process_key_event(IBus.KEY_space, 57, modifiers))
+        self.assertFalse(field.do_process_key_event(IBus.KEY_space, 57, modifiers | MOD.RELEASE_MASK))
+        self.assertEqual(field._input.layout, Layout.EN)
+        self.assertEqual(field.content, "")
+
+
 class ShiftUndoTests(unittest.TestCase):
     def setUp(self):
         self.field = FieldProbe()

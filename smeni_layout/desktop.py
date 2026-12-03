@@ -174,12 +174,6 @@ class SettingsWindow(QWidget):
         input_layout.addLayout(self._row("Автоматическая смена раскладки", self.automatic,
                                         "Исправляет слово во время набора и меняет раскладку."))
         self._divider(input_layout)
-        keys = QHBoxLayout()
-        keys.setSpacing(4)
-        for key in ("Ctrl", "Shift", "Пробел"):
-            keys.addWidget(text(key, "key"))
-        input_layout.addLayout(self._row("Ручное переключение", keys))
-        self._divider(input_layout)
         undo_keys = QHBoxLayout()
         undo_keys.setSpacing(4)
         undo_keys.addWidget(text("Shift", "key"))
