@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>local.ytsuken.Ytsuken</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-Unlicensed</project_license>
+  <name>Ytsuken</name>
+  <name xml:lang="ru">Йцукен</name>
+  <developer>
+    <name>Ytsuken contributors</name>
+  </developer>
+  <summary>Corrects words typed in the wrong keyboard layout</summary>
+  <summary xml:lang="ru">Исправляет слова, набранные в неверной раскладке</summary>
+  <description>
+    <p>Ytsuken corrects words typed in the wrong US QWERTY or Russian layout as you type. It replaces the word and switches the active layout. Press Shift twice to undo the correction, or Pause to correct a selected fragment manually.</p>
+    <p xml:lang="ru">Йцукен исправляет слова, набранные в неверной английской US QWERTY или русской раскладке. Он заменяет слово и переключает раскладку прямо во время набора. Двойное нажатие Shift отменяет исправление, Pause исправляет выделенный фрагмент вручную.</p>
+    <p>The application uses IBus in KDE Plasma Wayland. It processes typing locally and accesses the network when you download optional dictionaries. The settings window is in Russian.</p>
+    <p xml:lang="ru">Приложение использует IBus в KDE Plasma Wayland. Ввод обрабатывается локально. Сеть используется при скачивании дополнительных словарей.</p>
+  </description>
+  <launchable type="desktop-id">smeni-layout.desktop</launchable>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release type="development" version="0.1.39" date="2026-12-07"/>
+  </releases>
+</component>

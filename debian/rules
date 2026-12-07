@@ -1,0 +1,34 @@
+#!/usr/bin/make -f
+
+package := smeni-layout
+stage := debian/$(package)
+private := $(stage)/usr/lib/$(package)
+doc := $(stage)/usr/share/doc/$(package)
+
+.PHONY: build build-arch build-indep binary binary-arch binary-indep clean
+
+build: build-indep
+build-arch:
+build-indep:
+	SMENI_LAYOUT_REQUIRE_IBUS_TESTS=1 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests
+
+binary: binary-indep
+binary-arch:
+binary-indep: build-indep
+	rm -rf $(stage)
+	install -Dm755 packaging/deb/launch.py $(private)/launch.py
+	install -d $(stage)/usr/bin
+	ln -s ../lib/$(package)/launch.py $(stage)/usr/bin/$(package)
+	install -m644 -Dt $(private)/smeni_layout smeni_layout/*.py
+	install -m644 -Dt $(private)/smeni_layout/data smeni_layout/data/*.txt smeni_layout/data/SOURCES.md smeni_layout/data/*.svg
+	install -Dm644 packaging/smeni-layout.desktop $(stage)/usr/share/applications/$(package).desktop
+	install -Dm644 smeni_layout/data/smeni-layout.svg $(stage)/usr/share/icons/hicolor/scalable/apps/$(package).svg
+	install -Dm644 packaging/local.ytsuken.Ytsuken.metainfo.xml $(stage)/usr/share/metainfo/local.ytsuken.Ytsuken.metainfo.xml
+	install -m644 -Dt $(doc) README.md debian/copyright
+	gzip -n -9 < debian/changelog > $(doc)/changelog.Debian.gz
+	install -d $(stage)/DEBIAN
+	dpkg-gencontrol -P$(stage)
+	dpkg-deb --root-owner-group --build $(stage) ..
+
+clean:
+	rm -rf $(stage) debian/files

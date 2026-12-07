@@ -2,4 +2,4 @@
 
 APP_NAME = "Йцукен"
 ENGINE_NAME = "smeni-layout"
-__version__ = "0.1.5"
+__version__ = "0.1.39"

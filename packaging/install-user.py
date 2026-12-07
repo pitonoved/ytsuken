@@ -2,7 +2,9 @@
 """Установка приложения и ярлыка в пользовательские каталоги Linux."""
 
 import argparse
+import fcntl
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -11,10 +13,13 @@ import tempfile
 import zipapp
 from pathlib import Path
 from xml.etree import ElementTree
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from smeni_layout import APP_NAME, ENGINE_NAME
+from smeni_layout.autostart import desktop_exec
+from smeni_layout.text_dictionaries import TEXT_DICTIONARIES, text_dictionaries_path
 
 PYTHON = Path("/usr/bin/python3")
 NAME = ENGINE_NAME
@@ -41,12 +46,10 @@ def put(path: Path, data: bytes, mode: int = 0o644) -> None:
 
 
 def desktop_entry(path: Path, name: str, program: Path, icon: Path, extra: str) -> None:
-    command = str(program).replace("%", "%%")
-    command = "".join("\\" + char if char in '\\"`$' else char for char in command)
-    command = command.replace("\\", "\\\\")
+    command = desktop_exec([str(program)])
     icon_value = str(icon).translate(str.maketrans({"\\": "\\\\", "\n": "\\n", "\r": "\\r", "\t": "\\t"}))
     text = (
-        f'[Desktop Entry]\nType=Application\nName={name}\nExec="{command}"\n'
+        f'[Desktop Entry]\nType=Application\nName={name}\nExec={command}\n'
         f"Icon={icon_value}\nTerminal=false\n{extra}"
     )
     put(path, text.encode())
@@ -82,6 +85,7 @@ import sys
 from pathlib import Path
 
 bundle = Path({str(bundle)!r})
+os.environ["SMENI_LAYOUT_LAUNCHER"] = os.path.abspath(__file__)
 args = []
 if {private_ibus!r}:
     runtime = bundle / "runtime"
@@ -94,6 +98,102 @@ if {private_ibus!r}:
     args = ["--dictionary-dir", str(runtime / "dictionaries")]
 os.execv({str(PYTHON)!r}, [{str(PYTHON)!r}, str(bundle / "app.pyz"), *args, *sys.argv[1:]])
 '''.encode()
+
+
+def migrate_text_dictionaries(data: Path) -> None:
+    previous = data / NAME / "0.1.13" / "app.pyz"
+    destination = text_dictionaries_path(data)
+    if not previous.is_file() or destination.exists():
+        return
+
+    with ZipFile(previous) as archive, tempfile.TemporaryDirectory(dir=destination.parent) as temporary:
+        extracted = Path(temporary) / destination.name
+        extracted.mkdir(mode=0o700)
+        for key in ("en", "ru", "yo"):
+            filename = TEXT_DICTIONARIES[key].filename
+            (extracted / filename).write_bytes(archive.read(f"smeni_layout/data/{filename}"))
+        if not destination.exists():
+            extracted.rename(destination)
+
+
+def referenced_versions(data: Path, ibus_root: Path | None) -> set[str]:
+    root = (data / NAME).resolve()
+    versions = set()
+
+    def remember(path: Path) -> None:
+        if path.is_relative_to(root):
+            parts = path.relative_to(root).parts
+            if parts:
+                versions.add(parts[0])
+
+    for process in Path("/proc").iterdir():
+        try:
+            if not process.name.isdecimal() or process.stat().st_uid != os.getuid():
+                continue
+            for argument in (process / "cmdline").read_bytes().split(b"\0"):
+                remember(Path(os.fsdecode(argument)))
+            for link in ("exe", "cwd"):
+                try:
+                    remember((process / link).readlink())
+                except (FileNotFoundError, ProcessLookupError, PermissionError):
+                    pass
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+
+    for filename in (f"{NAME}.desktop", f"{NAME}-ibus.desktop"):
+        try:
+            entry = (data / "applications" / filename).read_text(encoding="utf-8")
+        except FileNotFoundError:
+            continue
+        versions.update(re.findall(re.escape(str(root)) + r"/([0-9.]+)/", entry))
+
+    if ibus_root is not None:
+        for filename in RUNTIME_FILES:
+            remember((ibus_root / filename).resolve())
+        for typelib in (ibus_root / "usr/lib").glob("*/girepository-1.0/IBus-1.0.typelib"):
+            remember(typelib.resolve())
+    return versions
+
+
+def archive_old_versions(data: Path, version: str, ibus_root: Path | None) -> tuple[Path, int] | None:
+    root = data / NAME
+    installed = sorted(
+        (path.name for path in root.iterdir() if re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", path.name)
+         and not path.is_symlink() and (path / "app.pyz").is_file()),
+        key=lambda name: tuple(map(int, name.split("."))),
+    )
+    keep = {version, *installed[-2:]} | referenced_versions(data, ibus_root)
+    retired = [name for name in installed if name not in keep]
+    if not retired:
+        return None
+
+    archives = root / "archives"
+    archives.mkdir(mode=0o700, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=archives, prefix=".versions-", suffix=".tar.xz", delete=False) as pending:
+        temporary = Path(pending.name)
+    archive = archives / f"{version}-{temporary.name.removeprefix('.')}"
+    environment = {**os.environ, "TAR_OPTIONS": ""}
+    try:
+        subprocess.run(["tar", "-cJf", str(temporary), "--", *retired], cwd=root, env=environment, check=True)
+        subprocess.run(["tar", "-dJf", str(temporary)], cwd=root, env=environment, check=True)
+        with temporary.open("rb") as stream:
+            os.fsync(stream.fileno())
+        temporary.replace(archive)
+        descriptor = os.open(archives, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+    keep.update(referenced_versions(data, ibus_root))
+    moved = 0
+    for name in retired:
+        if name not in keep:
+            shutil.rmtree(root / name)
+            moved += 1
+    return archive, moved
 
 
 def install(data: Path, bin_dir: Path, ibus_root: Path | None) -> str:
@@ -117,10 +217,11 @@ def install(data: Path, bin_dir: Path, ibus_root: Path | None) -> str:
             put(bundle / "kde-ibus", (staging / "kde-ibus").read_bytes(), 0o755)
         put(bundle / "app.pyz", archive.read_bytes())
 
+    migrate_text_dictionaries(data)
     executable = bin_dir / NAME
     put(executable, launcher(bundle, ibus_root is not None), 0o755)
     icon = data / "icons/hicolor/scalable/apps" / f"{NAME}.svg"
-    put(icon, (ROOT / "packaging" / f"{NAME}.svg").read_bytes())
+    put(icon, (ROOT / "smeni_layout" / "data" / f"{NAME}.svg").read_bytes())
     desktop_entry(data / "applications" / f"{NAME}.desktop", APP_NAME, executable, icon,
                   "GenericName=Keyboard layout switcher\nGenericName[ru]=Переключатель раскладки\nCategories=Utility;\n")
     if ibus_root is not None:
@@ -133,12 +234,20 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=f"Установка «{APP_NAME}» для текущего пользователя.")
     parser.add_argument("--bin-dir", type=Path, default=Path.home() / ".local/bin")
     parser.add_argument("--ibus-root", type=Path, help="каталог с извлечёнными пакетами IBus для KDE Wayland")
+    parser.add_argument("--archive-old", action="store_true", help="архивировать неиспользуемые старые сборки")
     args = parser.parse_args()
     data = Path(os.environ.get("XDG_DATA_HOME", ""))
     if not data.is_absolute():
         data = Path.home() / ".local/share"
     try:
-        version = install(data, args.bin_dir.resolve(), args.ibus_root)
+        root = data / NAME
+        root.mkdir(parents=True, exist_ok=True)
+        with (root / "install.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            version = install(data, args.bin_dir.resolve(), args.ibus_root)
+            if args.archive_old and (result := archive_old_versions(data, version, args.ibus_root)):
+                archive, count = result
+                print(f"Перенесено сборок в архив — {count}. {archive}")
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         parser.exit(1, f"Не удалось установить приложение. {error}\n")
     print(f"{APP_NAME} {version} установлен в {data / NAME}.")

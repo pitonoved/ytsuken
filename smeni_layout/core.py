@@ -5,6 +5,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 
+from .text_rules import TextRules
+
 
 class Layout(StrEnum):
     EN = "en"
@@ -37,6 +39,23 @@ TRAILING_PUNCTUATION = ",.!?;:)]\"'»”"
 MIN_WORD_LENGTH = 3
 EARLY_WORD_LENGTH = 4
 MAX_TOKEN_LENGTH = 96
+PREVIOUS_WORD = re.compile(r"\S+ *\Z")
+TOKEN_END = re.compile(r"\S*\Z")
+TOKEN_START = re.compile(r"\S*")
+TECHNICAL_MARKERS = frozenset("@_/\\0123456789")
+SELECTION_PARTS = re.compile(r"(\s+|[-–—])")
+
+
+def technical_token(token: str) -> bool:
+    return any(char in TECHNICAL_MARKERS for char in token) or bool(re.search(r"\w\.\w", token))
+
+
+def technical_context(text: str, cursor: int) -> bool:
+    if not 0 <= cursor <= len(text):
+        return False
+    left = TOKEN_END.search(text, max(0, cursor - MAX_TOKEN_LENGTH), cursor)[0]
+    right = TOKEN_START.match(text, cursor, cursor + MAX_TOKEN_LENGTH)[0]
+    return technical_token(left + right)
 
 
 def render_key(character: str, layout: Layout) -> str:
@@ -71,6 +90,22 @@ def matches_typed_word(text: str, cursor: int, anchor: int, start: int, word: st
     )
 
 
+def previous_word(text: str, cursor: int, anchor: int) -> tuple[int, str] | None:
+    if cursor != anchor or not 0 < cursor <= len(text):
+        return None
+    # Ограничиваем поиск текущей строкой и небольшим фрагментом перед курсором.
+    start = max(0, cursor - MAX_TOKEN_LENGTH - 1)
+    match = PREVIOUS_WORD.search(text, start, cursor)
+    if not match or len(match[0]) > MAX_TOKEN_LENGTH:
+        return None
+    start = match.start()
+    if start and not text[start - 1].isspace():
+        return None
+    if not matches_typed_word(text, cursor, anchor, start, match[0]):
+        return None
+    return start, match[0]
+
+
 @dataclass(frozen=True)
 class Correction:
     text: str
@@ -83,10 +118,16 @@ class Corrector:
         self._spell = {Layout.EN: english, Layout.RU: russian}
         self._prefixes = prefixes or {}
 
-    def correct_while_typing(self, token: str, source: Layout) -> Correction:
+    def correct_while_typing(self, token: str, source: Layout, exceptions: tuple[str, ...] = ()) -> Correction:
         original = Correction(token, source)
-        if not EARLY_WORD_LENGTH <= len(token) <= MAX_TOKEN_LENGTH:
+        if not EARLY_WORD_LENGTH <= len(token) <= MAX_TOKEN_LENGTH or technical_token(token):
             return original
+
+        if exceptions:
+            folded = token.casefold()
+            inner = folded.lstrip(LEADING_PUNCTUATION)
+            if any(word.startswith((folded, inner)) for word in exceptions):
+                return original
 
         target = source.other()
         converted = token.translate(TO_RU if source == Layout.EN else TO_EN)
@@ -100,9 +141,80 @@ class Corrector:
             return Correction(converted, target)
         return original
 
+    def convert_word(self, token: str) -> Correction | None:
+        word = token.rstrip(" ")
+        alphabetic = "".join(char for char in word if char.isalpha())
+        source = next((layout for layout in Layout if LETTERS[layout].fullmatch(alphabetic)), None)
+        if source is None:
+            return None
+
+        target = source.other()
+        table = TO_RU if source == Layout.EN else TO_EN
+        whole = word.translate(table)
+        if LETTERS[target].fullmatch(whole) and self._spell[target](whole):
+            return Correction(whole + token[len(word):], target)
+
+        left = len(word) - len(word.lstrip(LEADING_PUNCTUATION))
+        right = len(word.rstrip(TRAILING_PUNCTUATION))
+        inner = word[left:right].translate(table)
+        if LETTERS[target].fullmatch(inner):
+            return Correction(word[:left] + inner + token[right:], target)
+        if LETTERS[target].fullmatch(whole):
+            return Correction(whole + token[len(word):], target)
+        return None
+
+    def convert_selection(self, text: str, layout: Layout) -> Correction | None:
+        parts = SELECTION_PARTS.split(text)
+        candidates = [self.convert_word(part) for part in parts]
+        weights = dict.fromkeys(Layout, 0)
+        for part, candidate in zip(parts, candidates, strict=True):
+            if candidate:
+                weights[candidate.layout] += sum(char.isalpha() for char in part)
+        target = max(Layout, key=lambda side: (weights[side], side == layout.other()))
+        if not weights[target]:
+            return None
+        return Correction("".join(
+            candidate.text if candidate and candidate.layout == target else part
+            for part, candidate in zip(parts, candidates, strict=True)
+        ), target)
+
+    def correct_text(self, token: str, layout: Layout, rules: TextRules, *, fix_typos: bool, fix_case: bool,
+                     add_yo: bool, exceptions: tuple[str, ...] = ()) -> Correction | None:
+        if technical_token(token):
+            return None
+        left = len(token) - len(token.lstrip(LEADING_PUNCTUATION))
+        right = len(token.rstrip(TRAILING_PUNCTUATION))
+        word = token[left:right]
+        lower = word.lower()
+        typo = rules.typos.get(lower) if fix_typos else None
+        spelling = word if typo is None else word.replace("-", "")
+        if not LETTERS[layout].fullmatch(spelling) or lower in exceptions or token.lower() in exceptions:
+            return None
+
+        corrected = typo if typo is not None else lower
+        if add_yo and layout == Layout.RU:
+            corrected = rules.yo.get(corrected, corrected)
+
+        if fix_case and word[:2].isupper() and len(word) >= 4 and word[2:].islower() and self._spell[layout](corrected):
+            result = corrected.capitalize()
+        elif word.islower():
+            result = corrected
+        elif "-" in word and word.istitle():
+            result = corrected.title()
+        elif word.istitle() or word[:1].isupper() and word[1:].islower():
+            result = corrected.capitalize()
+        elif word.isupper():
+            # Опечатки в аббревиатурах не разворачиваем в обычные слова.
+            result = rules.yo.get(lower, lower).upper() if add_yo and layout == Layout.RU else word
+        else:
+            return None
+        if result == word:
+            return None
+        return Correction(token[:left] + result + token[right:], layout)
+
     def correct(self, token: str, source: Layout) -> Correction:
         original = Correction(token, source)
-        if not MIN_WORD_LENGTH <= len(token) <= MAX_TOKEN_LENGTH:
+        if not MIN_WORD_LENGTH <= len(token) <= MAX_TOKEN_LENGTH or technical_token(token):
             return original
 
         target = source.other()

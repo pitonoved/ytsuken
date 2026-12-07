@@ -1,6 +1,7 @@
 """Запуск приложения, метода ввода и проверки коррекции слов."""
 
 import argparse
+import resource
 import sys
 from pathlib import Path
 
@@ -17,6 +18,7 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command")
     gui = commands.add_parser("gui", help="открыть настройки и значок в трее (по умолчанию)")
     gui.add_argument("--tray", action="store_true", help="запустить в трее со скрытым окном")
+    gui.add_argument("--autostart", action="store_true", help="запустить в трее при входе в сеанс")
     commands.add_parser("demo", help="показать два примера без системных зависимостей")
     check = commands.add_parser("check", help="проверить одно слово по установленным словарям")
     check.add_argument("--from", dest="source", type=Layout, choices=list(Layout), required=True)
@@ -34,12 +36,16 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     try:
+        if args.command in (None, "gui", "ibus"):
+            resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+
         if args.command in (None, "gui"):
             try:
                 from .desktop import run
             except ImportError as error:
                 raise RuntimeError("Для окна настроек установите пакет python3-pyqt6.") from error
-            return run(args.dictionary_dir, tray_only=getattr(args, "tray", False))
+            return run(args.dictionary_dir, tray_only=getattr(args, "tray", False),
+                       autostart=getattr(args, "autostart", False))
 
         if args.command in ("ibus", "select"):
             try:

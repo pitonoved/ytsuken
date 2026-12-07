@@ -15,5 +15,8 @@ smeni-layout = "smeni_layout.__main__:main"
 [tool.setuptools]
 packages = ["smeni_layout"]
 
+[tool.setuptools.package-data]
+smeni_layout = ["data/*.txt", "data/*.svg", "data/SOURCES.md"]
+
 [tool.setuptools.dynamic]
 version = {attr = "smeni_layout.__version__"}

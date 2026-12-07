@@ -1,0 +1,18 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Ytsuken
+
+Files: *
+Copyright: 2026 Ytsuken contributors
+License: LicenseRef-Unlicensed
+ This preview is for local testing. The project license is pending confirmation
+ from the copyright holder.
+
+Files: smeni_layout/data/CSpell-MIT.txt smeni_layout/data/Eyo-MIT.txt
+Copyright: The respective upstream authors
+License: MIT
+ See the corresponding upstream license texts installed in the application data.
+
+Files: smeni_layout/data/LibreOffice-*.txt
+Copyright: Oracle and/or its affiliates, LibreOffice contributors and/or their affiliates
+License: MPL-2.0 and Apache-2.0
+ See the upstream notices and license texts installed in the application data.

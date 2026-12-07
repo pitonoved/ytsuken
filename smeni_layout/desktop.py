@@ -4,45 +4,46 @@ import os
 import sys
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import replace
+from importlib.resources import files
 from pathlib import Path
 
-from PyQt6.QtCore import QEvent, QLockFile, QPointF, QRectF, QSignalBlocker, QSize, QStandardPaths, Qt
+from PyQt6.QtCore import QEvent, QLockFile, QRectF, QSignalBlocker, QSize, QStandardPaths, QTimer, Qt
 from PyQt6.QtGui import QAction, QColor, QFont, QIcon, QPainter, QPalette, QPen, QPixmap
 from PyQt6.QtNetwork import QLocalServer, QLocalSocket
 from PyQt6.QtWidgets import (
-    QApplication, QCheckBox, QFrame, QHBoxLayout, QLabel, QMenu,
-    QPushButton, QSystemTrayIcon, QVBoxLayout, QWidget,
+    QApplication, QCheckBox, QDialogButtonBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QListWidget,
+    QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QSizePolicy, QStackedWidget,
+    QStyle, QSystemTrayIcon, QVBoxLayout, QWidget,
 )
 
-from . import APP_NAME, ENGINE_NAME
+from . import APP_NAME, ENGINE_NAME, __version__
 from .desktop_session import DesktopSession
-from .settings import settings_path
+from .profile_editor import ProfileEditor
+from .settings import AppMode, load_preferences, settings_path, word_exceptions
+from .settings_layout import settings_page
+from .shortcut import ModifierChord, ShortcutAction
+from .shortcut_editor import ShortcutEditor, qt_modifier_mask
+from .text_options import SoundOptions, TextOptions
 
 
-@dataclass(frozen=True)
-class Theme:
-    background: str
-    card: str
-    text: str
-    muted: str
-    border: str
-    control: str
-    accent: str
-    hover: str
-    focus: str
-    track: str
-    error: str
+BRAND_OLIVE = "#455128"
+BRAND_CREAM = "#fff7d6"
+BRAND_PEAR = "#dceb90"
 
 
-LIGHT = Theme("#f1f5f8", "#ffffff", "#162633", "#4e6171", "#d8e1e9", "#f3f6f9",
-              "#006b65", "#005750", "#00786e", "#647787", "#a32939")
-DARK = Theme("#141e27", "#1c2a35", "#f4f8fa", "#afc0ce", "#3a4b59", "#273743",
-             "#08786d", "#08675e", "#66dbcb", "#596b7a", "#ffadb4")
+def app_icon() -> QIcon:
+    artwork = files(__package__).joinpath("data", f"{ENGINE_NAME}.svg").read_bytes()
+    pixmap = QPixmap()
+    if pixmap.loadFromData(artwork):
+        return QIcon(pixmap)
+    return layout_icon("Й", automatic=True)
 
 
-def icon(mark: str = "", *, background: str = "#006b65") -> QIcon:
+def layout_icon(mark: str, *, automatic: bool) -> QIcon:
     result = QIcon()
+    background = BRAND_OLIVE if automatic else "#5d614e"
+    foreground = BRAND_PEAR if automatic else BRAND_CREAM
     for size in (32, 64, 128):
         pixmap = QPixmap(size, size)
         pixmap.fill(Qt.GlobalColor.transparent)
@@ -52,22 +53,12 @@ def icon(mark: str = "", *, background: str = "#006b65") -> QIcon:
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(background))
         painter.drawRoundedRect(QRectF(1, 1, 30, 30), 8, 8)
-        if mark:
-            font = QFont(QApplication.font())
-            font.setBold(True)
-            font.setPixelSize(13)
-            painter.setFont(font)
-            painter.setPen(QColor("#ffffff"))
-            painter.drawText(QRectF(1, 1, 30, 29), Qt.AlignmentFlag.AlignCenter, mark)
-        else:
-            pen = QPen(QColor("#ffffff"), 2)
-            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            painter.setPen(pen)
-            for start, end in (
-                ((8, 12), (23, 12)), ((19, 8), (23, 12)), ((19, 16), (23, 12)),
-                ((24, 21), (9, 21)), ((13, 17), (9, 21)), ((13, 25), (9, 21)),
-            ):
-                painter.drawLine(QPointF(*start), QPointF(*end))
+        font = QFont(QApplication.font())
+        font.setBold(True)
+        font.setPixelSize(13)
+        painter.setFont(font)
+        painter.setPen(QColor(foreground))
+        painter.drawText(QRectF(1, 1, 30, 29), Qt.AlignmentFlag.AlignCenter, mark)
         painter.end()
         result.addPixmap(pixmap)
     return result
@@ -84,6 +75,7 @@ def text(label: str = "", role: str = "") -> QLabel:
 def card() -> tuple[QFrame, QVBoxLayout]:
     widget = QFrame()
     widget.setObjectName("card")
+    widget.setFrameShape(QFrame.Shape.StyledPanel)
     layout = QVBoxLayout(widget)
     layout.setContentsMargins(17, 15, 17, 15)
     layout.setSpacing(11)
@@ -91,13 +83,12 @@ def card() -> tuple[QFrame, QVBoxLayout]:
 
 
 class Switch(QCheckBox):
-    def __init__(self):
+    def __init__(self, label: str):
         super().__init__()
-        self.theme = LIGHT
-        self.setAccessibleName("Автоматическая смена раскладки")
+        self.setAccessibleName(label)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAttribute(Qt.WidgetAttribute.WA_Hover)
-        self.setFixedSize(52, 44)
+        self.setFixedSize(52, 34)
 
     def hitButton(self, position) -> bool:
         return self.rect().contains(position)
@@ -105,177 +96,369 @@ class Switch(QCheckBox):
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        track = QRectF(5, 10, 42, 24)
+        track = QRectF(5, (self.height() - 24) / 2, 42, 24)
+        palette = self.palette()
+        highlight = palette.color(QPalette.ColorRole.Highlight)
         if self.hasFocus():
-            painter.setPen(QPen(QColor(self.theme.focus), 2))
+            painter.setPen(QPen(highlight, 2))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawRoundedRect(track.adjusted(-3, -3, 3, 3), 15, 15)
-        color = self.theme.accent if self.isChecked() else self.theme.track
-        if self.underMouse():
-            color = self.theme.hover if self.isChecked() else QColor(color).darker(115)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(color))
+        checked = self.isChecked()
+        outline = highlight if self.underMouse() else palette.color(QPalette.ColorRole.Mid)
+        painter.setPen(Qt.PenStyle.NoPen if checked else QPen(outline))
+        painter.setBrush(palette.color(QPalette.ColorRole.Highlight if checked else QPalette.ColorRole.Button))
         painter.drawRoundedRect(track, 12, 12)
-        painter.setBrush(QColor("#ffffff"))
-        painter.drawEllipse(QRectF(26 if self.isChecked() else 9, 14, 16, 16))
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(palette.color(QPalette.ColorRole.HighlightedText if checked else QPalette.ColorRole.ButtonText))
+        painter.drawEllipse(QRectF(26 if checked else 9, track.top() + 4, 16, 16))
+
+
+class WordExceptionsEditor(QWidget):
+    def __init__(self, session: DesktopSession, parent: QWidget):
+        super().__init__(parent)
+        self._session = session
+        self._source: tuple[str, ...] = ()
+        body, footer = settings_page(self, "Слова-исключения")
+        label = text("По одному слову на строку.")
+        self._editor = QPlainTextEdit()
+        self._editor.setMinimumHeight(96)
+        self._editor.setAccessibleName("Список слов-исключений")
+        label.setBuddy(self._editor)
+        body.addWidget(label)
+        body.addWidget(self._editor, 1)
+        self._remember = QPushButton("Добавить отменённое слово")
+        self._remember.clicked.connect(self._append_remembered_word)
+        body.addWidget(self._remember, alignment=Qt.AlignmentFlag.AlignLeading)
+        self._error = text(role="error")
+        footer.addWidget(self._error)
+        self._error.hide()
+        footer.addStretch(1)
+        buttons = QDialogButtonBox()
+        self._save_button = buttons.addButton("Сохранить", QDialogButtonBox.ButtonRole.AcceptRole)
+        self._save_button.clicked.connect(self._save)
+        self._cancel_button = buttons.addButton("Отменить изменения", QDialogButtonBox.ButtonRole.RejectRole)
+        self._cancel_button.clicked.connect(self.reload)
+        footer.addWidget(buttons)
+        self._editor.textChanged.connect(self._refresh_actions)
+        session.changed.connect(self._sync)
+        self.reload()
+
+    def reload(self) -> None:
+        self._source = self._session.preferences.word_exceptions
+        self._editor.setPlainText("\n".join(self._source))
+        self._error.hide()
+        self._refresh_actions()
+
+    def _sync(self) -> None:
+        if self._source != self._session.preferences.word_exceptions and not self._save_button.isEnabled():
+            self.reload()
+        else:
+            self._refresh_actions()
+
+    def _refresh_actions(self) -> None:
+        content = self._editor.toPlainText()
+        changed = content != "\n".join(self._source)
+        self._save_button.setEnabled(changed)
+        self._cancel_button.setEnabled(changed or not self._error.isHidden())
+        candidate = self._session.remember_candidate
+        self._remember.setVisible(bool(candidate))
+        self._remember.setEnabled(bool(candidate) and candidate.casefold() not in {
+            line.strip().casefold() for line in content.splitlines()
+        })
+
+    def _append_remembered_word(self) -> None:
+        if candidate := self._session.remember_candidate:
+            self._editor.appendPlainText(candidate)
+
+    def _save(self) -> None:
+        preferences = self._session.preferences
+        added_in_tray = (word for word in preferences.word_exceptions if word not in self._source)
+        try:
+            words = word_exceptions((*self._editor.toPlainText().splitlines(), *added_in_tray))
+        except ValueError as error:
+            self._error.setText(str(error))
+        else:
+            if self._session.update_preferences(replace(preferences, word_exceptions=words)):
+                self.reload()
+                return
+            self._error.setText(self._session.settings_error)
+        self._error.show()
+        self._refresh_actions()
+        self._editor.setFocus()
 
 
 class SettingsWindow(QWidget):
     def __init__(self, session: DesktopSession):
         super().__init__()
         self.session = session
+        self._pause_chord = ModifierChord()
+        self._pause_modifier_keys: tuple[int, ...] = ()
         self.setObjectName("settings")
         self.setWindowTitle(f"Настройки — {APP_NAME}")
-        self.setWindowIcon(icon())
-        self.resize(620, 480)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(28, 27, 28, 22)
-        layout.setSpacing(18)
+        self.setWindowIcon(app_icon())
+        self.resize(920, 820)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+
+        sidebar = QFrame()
+        sidebar.setObjectName("sidebar")
+        sidebar.setBackgroundRole(QPalette.ColorRole.AlternateBase)
+        sidebar.setAutoFillBackground(True)
+        side = QVBoxLayout(sidebar)
+        side.setContentsMargins(12, 20, 12, 16)
+        side.setSpacing(16)
+        brand = QHBoxLayout()
+        brand.setContentsMargins(8, 0, 8, 0)
+        brand.setSpacing(10)
+        logo = QLabel()
+        logo.setPixmap(self.windowIcon().pixmap(QSize(34, 34), self.devicePixelRatioF()))
+        brand.addWidget(logo)
+        brand.addWidget(text(APP_NAME, "brand"), 1)
+        side.addLayout(brand)
+
+        self._navigation = QListWidget()
+        self._navigation.setObjectName("navigation")
+        self._navigation.setAccessibleName("Разделы настроек")
+        self._navigation.setIconSize(QSize(20, 20))
+        self._navigation.setFrameShape(QFrame.Shape.NoFrame)
+        self._navigation.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._navigation.setMouseTracking(True)
+        self._navigation.viewport().setAutoFillBackground(False)
+        self._navigation.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
+        self._navigation.setSpacing(2)
+        side.addWidget(self._navigation, 1)
+        self.tray_hint = text("При закрытии окно сворачивается в трей", "muted")
+        self.tray_hint.setIndent(8)
+        side.addWidget(self.tray_hint)
+        layout.addWidget(sidebar)
+        separator = QFrame()
+        separator.setFrameShape(QFrame.Shape.VLine)
+        separator.setFrameShadow(QFrame.Shadow.Sunken)
+        layout.addWidget(separator)
+
+        panel = QWidget()
+        right = QVBoxLayout(panel)
+        right.setContentsMargins(26, 22, 26, 18)
+        right.setSpacing(8)
+        pages = QStackedWidget()
+        right.addWidget(pages, 1)
+        self.error = text(role="error")
+        right.addWidget(self.error)
+        layout.addWidget(panel, 1)
+
+        self._text_page = TextOptions(session, pages)
+        self._sound_page = SoundOptions(session, pages)
+        self._words_page = WordExceptionsEditor(session, pages)
+        self._profiles_page = ProfileEditor(session, pages)
+        entries = (
+            ("Основные", "preferences-system", QStyle.StandardPixmap.SP_ComputerIcon, self._general_page()),
+            ("Горячие клавиши", "preferences-desktop-keyboard", QStyle.StandardPixmap.SP_ArrowRight, self._shortcuts_page()),
+            ("Исправления и словари", "tools-check-spelling", QStyle.StandardPixmap.SP_DialogApplyButton, self._text_page),
+            ("Звуки", "preferences-desktop-sound", QStyle.StandardPixmap.SP_MediaVolume, self._sound_page),
+            ("Слова-исключения", "view-list-details", QStyle.StandardPixmap.SP_FileDialogDetailedView, self._words_page),
+            ("Профили приложений", "preferences-system-windows", QStyle.StandardPixmap.SP_DirIcon, self._profiles_page),
+            ("О программе", "help-about", QStyle.StandardPixmap.SP_MessageBoxInformation, self._about_page()),
+        )
+        for title, theme_icon, fallback, page in entries:
+            source = QIcon.fromTheme(theme_icon, self.style().standardIcon(fallback))
+            item_icon = source
+            if theme_icon == "preferences-system":
+                # Some icon themes lose the details of this icon when tinting it for selection.
+                item_icon = QIcon()
+                for scale in (1.0, 2.0):
+                    pixmap = source.pixmap(self._navigation.iconSize(), scale)
+                    for mode in (QIcon.Mode.Normal, QIcon.Mode.Active, QIcon.Mode.Selected):
+                        item_icon.addPixmap(pixmap, mode)
+            item = QListWidgetItem(item_icon, title)
+            item.setSizeHint(QSize(0, max(20, self._navigation.fontMetrics().height()) + 16))
+            self._navigation.addItem(item)
+            pages.addWidget(page)
+        longest = max(self._navigation.fontMetrics().horizontalAdvance(title) for title, *_ in entries)
+        self._navigation.setFixedWidth(max(198, longest + 58))
+        self._navigation.currentRowChanged.connect(pages.setCurrentIndex)
+        self._navigation.setCurrentRow(0)
+        self._navigation.setFocus()
+
+        self.setStyleSheet("""
+            QLabel#brand { font-size: 16pt; font-weight: 700; }
+            QLabel#pageTitle { font-size: 20pt; font-weight: 700; }
+            QLabel#strong, QLabel#error { font-weight: 600; }
+        """)
+        session.changed.connect(self.refresh)
+        self.refresh()
+        QApplication.instance().installEventFilter(self)
+
+    def _general_page(self) -> QWidget:
+        page = QWidget()
+        layout, _ = settings_page(page, "Основные")
+        general, options = card()
+        self.automatic = Switch("Автокоррекция")
+        self.automatic.toggled.connect(self.session.set_automatic)
+        options.addLayout(self._row(self.automatic.accessibleName(), self.automatic,
+                                    "Исправляет раскладку и применяет выбранные правила при наборе"))
+        self._divider(options)
+        self.autostart = Switch("Запускать при входе в систему")
+        self.autostart.toggled.connect(self.session.set_autostart_enabled)
+        options.addLayout(self._row(self.autostart.accessibleName(), self.autostart))
+        layout.addWidget(general)
+        import_button = QPushButton("Импорт настроек…")
+        import_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        import_button.clicked.connect(self._import_preferences)
+        layout.addWidget(import_button, 0, Qt.AlignmentFlag.AlignLeading)
+        layout.addStretch(1)
+        return page
+
+    def _shortcuts_page(self) -> QWidget:
+        page = QWidget()
+        layout, _ = settings_page(page, "Горячие клавиши")
+        shortcuts, options = card()
+        self._shortcut_buttons = {}
+        for action, title in (
+            (ShortcutAction.MANUAL, "Исправить слово или выделение"),
+            (ShortcutAction.UNDO, "Отменить исправление"),
+            (ShortcutAction.PAUSE, "Пауза и возобновление автокоррекции"),
+        ):
+            if self._shortcut_buttons:
+                self._divider(options)
+            button = QPushButton()
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.clicked.connect(lambda _, command=action: self._edit_shortcut(command))
+            self._shortcut_buttons[action] = button
+            options.addLayout(self._row(title, button))
+        layout.addWidget(shortcuts)
+        layout.addStretch(1)
+        return page
+
+    def _about_page(self) -> QWidget:
+        page = QWidget()
+        layout, _ = settings_page(page, "О программе")
 
         header = QHBoxLayout()
         header.setSpacing(14)
         logo = QLabel()
-        logo.setPixmap(icon().pixmap(QSize(50, 50), self.devicePixelRatioF()))
+        logo.setPixmap(self.windowIcon().pixmap(QSize(56, 56), self.devicePixelRatioF()))
         header.addWidget(logo)
-        intro = QVBoxLayout()
-        intro.setSpacing(1)
-        intro.addWidget(text(APP_NAME, "title"))
-        intro.addWidget(text("Английская и русская раскладки", "muted"))
-        header.addLayout(intro, 1)
+        identity = QVBoxLayout()
+        identity.setSpacing(2)
+        identity.addWidget(text(APP_NAME, "brand"))
+        version = text(f"Версия {__version__}")
+        version.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse |
+                                        Qt.TextInteractionFlag.TextSelectableByKeyboard)
+        identity.addWidget(version)
+        header.addLayout(identity, 1)
         layout.addLayout(header)
 
-        status, status_layout = card()
-        status_row = QHBoxLayout()
-        status_row.setSpacing(13)
-        self.status_icon = QLabel()
-        status_row.addWidget(self.status_icon, 0, Qt.AlignmentFlag.AlignTop)
-        status_copy = QVBoxLayout()
-        status_copy.setSpacing(4)
-        self.status_title = text(role="strong")
-        self.status_detail = text(role="muted")
-        status_copy.addWidget(self.status_title)
-        status_copy.addWidget(self.status_detail)
-        status_row.addLayout(status_copy, 1)
-        self.connection = QPushButton()
-        self.connection.setObjectName("primary")
-        self.connection.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.connection.clicked.connect(session.toggle_connection)
-        status_row.addWidget(self.connection, 0, Qt.AlignmentFlag.AlignVCenter)
-        status_layout.addLayout(status_row)
-        layout.addWidget(status)
-
-        self.automatic = Switch()
-        self.automatic.toggled.connect(lambda value: session.update_preferences(replace(session.preferences, automatic=value)))
-
-        section = QVBoxLayout()
-        section.setSpacing(8)
-        section.addWidget(text("Параметры ввода", "section"))
-        input_card, input_layout = card()
-        input_layout.addLayout(self._row("Автоматическая смена раскладки", self.automatic,
-                                        "Исправляет слово во время набора и меняет раскладку."))
-        self._divider(input_layout)
-        undo_keys = QHBoxLayout()
-        undo_keys.setSpacing(4)
-        undo_keys.addWidget(text("Shift", "key"))
-        undo_keys.addWidget(text("дважды", "muted"))
-        input_layout.addLayout(self._row("Отмена автопереключения", undo_keys))
-        section.addWidget(input_card)
-        self.error = text(role="error")
-        section.addWidget(self.error)
-        layout.addLayout(section)
-        layout.addStretch()
-
-        footer = QHBoxLayout()
-        self.tray_hint = text("При закрытии окно сворачивается в трей", "muted")
-        footer.addWidget(self.tray_hint, 1)
-        close = QPushButton("Закрыть")
-        close.setCursor(Qt.CursorShape.PointingHandCursor)
-        close.clicked.connect(self.close)
-        footer.addWidget(close, 0, Qt.AlignmentFlag.AlignRight)
-        layout.addLayout(footer)
-
-        session.changed.connect(self.refresh)
-        self._apply_theme()
-        self.refresh()
+        layout.addWidget(text(
+            "Йцукен автоматически исправляет текст, набранный в неверной русской или английской раскладке. "
+            "По горячей клавише можно исправить слово перед курсором или выделенный текст."
+        ))
+        layout.addWidget(text(
+            "В настройках можно включить исправление опечаток и расстановку буквы «ё». "
+            "Введённый текст обрабатывается локально."
+        ))
+        layout.addStretch(1)
+        return page
 
     @staticmethod
-    def _row(title: str, control: QWidget | QHBoxLayout, description: str = "") -> QHBoxLayout:
-        row = QHBoxLayout()
-        row.setSpacing(14)
-        labels = QVBoxLayout()
-        labels.setSpacing(4)
-        labels.addWidget(text(title, "strong"))
+    def _row(title: str, control: QWidget, description: str = "") -> QVBoxLayout:
+        row = QVBoxLayout()
+        row.setSpacing(4)
+        line = QHBoxLayout()
+        line.setSpacing(14)
+        line.addWidget(text(title, "strong"), 1)
+        line.addWidget(control)
+        row.addLayout(line)
         if description:
-            labels.addWidget(text(description, "muted"))
-        row.addLayout(labels, 1)
-        if isinstance(control, QWidget):
-            row.addWidget(control)
-        else:
-            row.addLayout(control)
+            label = text(description, "muted")
+            label.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+            row.addWidget(label)
         return row
 
     @staticmethod
     def _divider(layout: QVBoxLayout) -> None:
         separator = QFrame()
-        separator.setObjectName("separator")
-        separator.setFixedHeight(1)
+        separator.setFrameShape(QFrame.Shape.HLine)
+        separator.setFrameShadow(QFrame.Shadow.Sunken)
         layout.addWidget(separator)
 
-    def _apply_theme(self) -> None:
-        theme = DARK if QApplication.palette().color(QPalette.ColorRole.Window).lightness() < 128 else LIGHT
-        self.automatic.theme = theme
-        self.automatic.update()
-        self.setStyleSheet(f"""
-            QWidget#settings {{ background: {theme.background}; }}
-            QLabel {{ color: {theme.text}; background: transparent; }}
-            QLabel#title {{ font-size: 25pt; font-weight: 700; }}
-            QLabel#section {{ font-size: 12pt; font-weight: 700; }}
-            QLabel#strong {{ font-weight: 600; }}
-            QLabel#muted {{ color: {theme.muted}; }}
-            QLabel#error {{ color: {theme.error}; }}
-            QLabel#key {{ background: {theme.control}; border: 1px solid {theme.border};
-                         border-radius: 5px; padding: 3px 6px; }}
-            QFrame#card {{ background: {theme.card}; border: 1px solid {theme.border}; border-radius: 12px; }}
-            QFrame#separator {{ background: {theme.border}; }}
-            QPushButton {{ background: {theme.control}; color: {theme.text};
-                border: 1px solid {theme.border}; border-radius: 7px; padding: 7px 12px; min-height: 24px; }}
-            QPushButton:hover {{ border-color: {theme.focus}; }}
-            QPushButton:focus {{ border: 2px solid {theme.focus}; padding-left: 11px; }}
-            QPushButton#primary {{ background: {theme.accent}; color: white; font-weight: 600; }}
-            QPushButton#primary:hover {{ background: {theme.hover}; }}
-            QPushButton#primary:disabled {{ background: {theme.control}; color: {theme.muted}; }}
-        """)
+    def _edit_shortcut(self, action: ShortcutAction) -> None:
+        dialog = ShortcutEditor(self.session, self, action)
+        dialog.exec()
+        dialog.deleteLater()
+
+    def _import_preferences(self) -> None:
+        filename, _ = QFileDialog.getOpenFileName(
+            self, "Импорт настроек Йцукена", str(settings_path().parent), "Файлы настроек (*.json)",
+        )
+        if not filename:
+            return
+        path = Path(filename)
+        try:
+            preferences = load_preferences(path, for_import=True)
+        except ValueError as error:
+            QMessageBox.warning(self, "Импорт настроек", str(error))
+            return
+        except OSError:
+            QMessageBox.warning(self, "Импорт настроек", "Выберите доступный файл settings.json.")
+            return
+
+        confirm = QMessageBox(self)
+        confirm.setWindowTitle("Импорт настроек")
+        confirm.setTextFormat(Qt.TextFormat.PlainText)
+        confirm.setText("Заменить текущие настройки?")
+        confirm.setInformativeText(f"Йцукен применит параметры из файла «{path.name}».")
+        replace_button = confirm.addButton("Заменить настройки", QMessageBox.ButtonRole.AcceptRole)
+        cancel = confirm.addButton("Отмена", QMessageBox.ButtonRole.RejectRole)
+        confirm.setDefaultButton(cancel)
+        confirm.exec()
+        if confirm.clickedButton() is replace_button and self.session.update_preferences(preferences, recover=True):
+            self._text_page.reload()
+            self._sound_page.reload()
+            self._words_page.reload()
+            self._profiles_page.reload()
+            QMessageBox.information(self, "Импорт настроек", "Настройки из файла применены.")
 
     def refresh(self) -> None:
         session = self.session
-        if session.busy:
-            title, detail = "Переключение метода ввода…", "Ожидаем ответ IBus."
-        elif session.active:
-            title = "Автокоррекция включена" if session.preferences.automatic else "Автокоррекция на паузе"
-            if session.layout is None:
-                detail = "В KDE выбрана раскладка вне пары EN/RU."
-            else:
-                language = "русская" if session.layout == "ru" else "английская"
-                detail = f"Текущая раскладка — {language}"
-        else:
-            title, detail = "Метод ввода не подключён", "Подключите IBus для работы автокоррекции."
-        self.status_title.setText(title)
-        self.status_detail.setText(session.connection_error or detail)
-        mark = session.layout.upper() if session.active and session.layout else ""
-        color = "#006b65" if mark and session.preferences.automatic else "#526675"
-        self.status_icon.setPixmap(icon(mark, background=color).pixmap(QSize(32, 32), self.devicePixelRatioF()))
-        self.connection.setText("Отключить" if session.active else "Подключить")
-        self.connection.setEnabled(not session.busy)
+        for action, title in (
+            (ShortcutAction.MANUAL, "Изменить клавиши исправления слова или выделения"),
+            (ShortcutAction.UNDO, "Изменить клавиши отмены исправления"),
+            (ShortcutAction.PAUSE, "Изменить клавиши паузы и возобновления автокоррекции"),
+        ):
+            button = self._shortcut_buttons[action]
+            description = session.preferences.shortcut(action).description
+            button.setText(description)
+            button.setToolTip(title)
+            button.setAccessibleName(title)
+            button.setAccessibleDescription(description)
         with QSignalBlocker(self.automatic):
             self.automatic.setChecked(session.preferences.automatic)
-        self.error.setText(session.settings_error)
-        self.error.setVisible(bool(session.settings_error))
+        modifier_keys = session.preferences.shortcut(ShortcutAction.PAUSE).modifier_keys
+        if self._pause_modifier_keys != modifier_keys:
+            self._pause_chord.reset()
+            self._pause_modifier_keys = modifier_keys
+        with QSignalBlocker(self.autostart):
+            self.autostart.setChecked(session.autostart_enabled)
+        error = session.autostart_error or session.settings_error or session.connection_error
+        self.error.setText(error)
+        self.error.setVisible(bool(error))
         self.tray_hint.setVisible(QSystemTrayIcon.isSystemTrayAvailable())
 
-    def changeEvent(self, event) -> None:
-        super().changeEvent(event)
-        if event.type() == QEvent.Type.ApplicationPaletteChange:
-            self._apply_theme()
+    def eventFilter(self, watched, event) -> bool:
+        event_type = event.type()
+        if watched is self and event_type in (QEvent.Type.WindowDeactivate, QEvent.Type.Hide):
+            self._pause_chord.reset()
+        if (self._pause_modifier_keys and event_type in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease)
+                and isinstance(watched, QWidget) and watched.window() is self and not event.isAutoRepeat()):
+            keyval = event.nativeVirtualKey()
+            if event_type == QEvent.Type.KeyPress:
+                self._pause_chord.press(keyval, qt_modifier_mask(event.modifiers()))
+                if event.modifiers() & Qt.KeyboardModifier.GroupSwitchModifier:
+                    self._pause_chord.cancel()
+            elif self._pause_chord.release(keyval) == self._pause_modifier_keys:
+                self.session.set_automatic_from_shortcut(not self.session.preferences.automatic, source="qt")
+        return super().eventFilter(watched, event)
 
     def closeEvent(self, event) -> None:
         event.ignore()
@@ -286,16 +469,18 @@ class SettingsWindow(QWidget):
 
 
 class Tray(QSystemTrayIcon):
-    def __init__(self, session: DesktopSession, window: SettingsWindow):
-        super().__init__(window)
+    def __init__(self, session: DesktopSession):
+        super().__init__(session)
         self._session = session
-        self._window = window
-        self._menu = QMenu(window)
+        self._window: SettingsWindow | None = None
+        self._icon_state: tuple[str, bool] | None = None
+        self._menu = QMenu()
         self._menu.addAction("Открыть настройки", self.open_settings)
         self._menu.addSeparator()
-        self._automatic = QAction("Автоматическая смена раскладки", self._menu, checkable=True)
-        self._automatic.toggled.connect(lambda value: session.update_preferences(replace(session.preferences, automatic=value)))
+        self._automatic = QAction("Автокоррекция", self._menu, checkable=True)
+        self._automatic.toggled.connect(session.set_automatic)
         self._menu.addAction(self._automatic)
+        self._remember = self._menu.addAction("Запомнить отменённое слово", session.remember_exception)
         self._connection = self._menu.addAction("Подключить IBus", self._toggle_connection)
         self._menu.addSeparator()
         self._menu.addAction("Выход", session.request_quit)
@@ -315,6 +500,8 @@ class Tray(QSystemTrayIcon):
             self.open_settings()
 
     def open_settings(self) -> None:
+        if self._window is None:
+            self._window = SettingsWindow(self._session)
         self._window.showNormal()
         self._window.raise_()
         self._window.activateWindow()
@@ -323,11 +510,14 @@ class Tray(QSystemTrayIcon):
     def refresh(self) -> None:
         session = self._session
         mark = session.layout.upper() if session.active and session.layout else ""
-        color = "#006b65" if mark and session.preferences.automatic else "#526675"
-        self.setIcon(icon(mark, background=color))
-        if mark:
-            status = "автокоррекция включена" if session.preferences.automatic else "автокоррекция на паузе"
-            status = f"{mark} · {status}"
+        automatic = bool(mark) and session.preferences.automatic and session.app_mode == AppMode.AUTO
+        if (mark, automatic) != self._icon_state:
+            self._icon_state = (mark, automatic)
+            self.setIcon(layout_icon(mark, automatic=automatic) if mark else QApplication.windowIcon())
+        if session.settings_recovery_required:
+            status = "настройки не загружены, автокоррекция выключена"
+        elif mark:
+            status = f"{mark} · {input_status(session).lower()}"
         elif session.active:
             status = "в KDE выбрана раскладка вне пары EN/RU"
         else:
@@ -335,8 +525,17 @@ class Tray(QSystemTrayIcon):
         self.setToolTip(f"{APP_NAME} — {status}")
         with QSignalBlocker(self._automatic):
             self._automatic.setChecked(session.preferences.automatic)
+        self._remember.setEnabled(bool(session.remember_candidate))
         self._connection.setText("Отключить IBus" if session.active else "Подключить IBus")
         self._connection.setEnabled(not session.busy)
+
+
+def input_status(session: DesktopSession) -> str:
+    if session.app_mode == AppMode.OFF:
+        return "Коррекция выключена для приложения"
+    if session.app_mode == AppMode.MANUAL:
+        return "Только ручное исправление"
+    return "Автокоррекция включена" if session.preferences.automatic else "Автокоррекция на паузе"
 
 
 def _activate_running(socket_path: str) -> bool:
@@ -360,13 +559,13 @@ def _open_settings_on_connection(server: QLocalServer, tray: Tray) -> None:
     tray.open_settings()
 
 
-def run(dictionaries: Sequence[Path], *, tray_only: bool = False) -> int:
+def run(dictionaries: Sequence[Path], *, tray_only: bool = False, autostart: bool = False) -> int:
     if not any(os.environ.get(key) for key in ("DISPLAY", "WAYLAND_DISPLAY", "QT_QPA_PLATFORM")):
         raise RuntimeError("Для окна настроек нужен графический сеанс Linux.")
     app = QApplication([sys.argv[0]])
     app.setApplicationName(APP_NAME)
     app.setDesktopFileName(ENGINE_NAME)
-    app.setWindowIcon(icon())
+    app.setWindowIcon(app_icon())
     app.setQuitOnLastWindowClosed(False)
 
     runtime = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.RuntimeLocation))
@@ -375,7 +574,7 @@ def run(dictionaries: Sequence[Path], *, tray_only: bool = False) -> int:
     lock.setStaleLockTime(0)
     if not lock.tryLock():
         if lock.error() == QLockFile.LockError.LockFailedError:
-            if tray_only or _activate_running(socket_path):
+            if tray_only or autostart or _activate_running(socket_path):
                 return 0
             if not lock.tryLock():
                 raise RuntimeError("Откройте запущенное приложение через значок в трее.")
@@ -383,8 +582,7 @@ def run(dictionaries: Sequence[Path], *, tray_only: bool = False) -> int:
             raise RuntimeError("Не удалось создать файл блокировки в каталоге сеанса.")
 
     session = DesktopSession(settings_path(), dictionaries, app)
-    window = SettingsWindow(session)
-    tray = Tray(session, window)
+    tray = Tray(session)
     server = QLocalServer(app)
     try:
         QLocalServer.removeServer(socket_path)
@@ -392,8 +590,15 @@ def run(dictionaries: Sequence[Path], *, tray_only: bool = False) -> int:
         if not server.listen(socket_path):
             raise RuntimeError(f"Не удалось настроить открытие окна из панели KDE. {server.errorString()}")
         server.newConnection.connect(lambda: _open_settings_on_connection(server, tray))
-        if not tray_only or not QSystemTrayIcon.isSystemTrayAvailable():
-            window.show()
+        QTimer.singleShot(0, session.connect_on_startup)
+        if autostart:
+            def show_without_tray() -> None:
+                if not QSystemTrayIcon.isSystemTrayAvailable():
+                    tray.open_settings()
+
+            QTimer.singleShot(3000, show_without_tray)
+        elif not tray_only or not QSystemTrayIcon.isSystemTrayAvailable():
+            tray.open_settings()
         return app.exec()
     finally:
         server.close()

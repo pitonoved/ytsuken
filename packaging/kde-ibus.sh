@@ -1,5 +1,6 @@
 #!/bin/bash
 set -euo pipefail
+ulimit -c 0
 
 if [[ -z ${WAYLAND_SOCKET:-} || -z ${XDG_RUNTIME_DIR:-} ]]; then
     echo 'Запустите этот метод ввода через настройки виртуальной клавиатуры KDE.' >&2

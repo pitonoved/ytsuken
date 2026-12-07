@@ -1,0 +1,20 @@
+Source: smeni-layout
+Section: utils
+Priority: optional
+Maintainer: Igor Kagansky <Igor.Kagansky@innostage-group.ru>
+Build-Depends: dpkg-dev, python3 (>= 3.11), python3-gi, gir1.2-ibus-1.0, python3-pyqt6
+Standards-Version: 4.7.3
+Rules-Requires-Root: no
+
+Package: smeni-layout
+Architecture: all
+Depends: python3 (>= 3.11), python3-gi, gir1.2-ibus-1.0, ibus,
+ python3-pyqt6, qt6-wayland, qt6-svg-plugins,
+ libhunspell-1.7-0, hunspell-en-us, hunspell-ru
+Recommends: gir1.2-atspi-2.0, libcanberra0, sound-theme-freedesktop
+Description: Russian and English keyboard layout autocorrection
+ Ytsuken is a local IBus input method for KDE Plasma Wayland. It recognizes
+ words typed in the wrong US QWERTY or Russian layout, replaces them in place
+ and switches the active layout. It provides a tray icon, undo, application
+ profiles and optional spelling dictionaries. The settings interface is
+ currently in Russian.

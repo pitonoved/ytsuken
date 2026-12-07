@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Ytsuken
+Name[ru]=Йцукен
+GenericName=Keyboard layout switcher
+GenericName[ru]=Переключатель раскладки
+Comment=Correct words typed in the wrong keyboard layout
+Comment[ru]=Исправляет слова, набранные в неверной раскладке
+Exec=/usr/bin/smeni-layout
+Icon=smeni-layout
+Terminal=false
+Categories=Utility;Accessibility;
+Keywords=keyboard;input;IBus;layout;Russian;English;
+Keywords[ru]=клавиатура;ввод;IBus;раскладка;русский;английский;
