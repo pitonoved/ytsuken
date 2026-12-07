@@ -21,39 +21,54 @@ jobs:
       RELEASE_COMMIT: 56c95f6f29adacc9f536ff1844565e7d9302ba9c
       RELEASE_DEB: ytsuken_0.1.40-1~preview3_all.deb
     steps:
-      - name: Verify the tag and draft assets, then publish
+      - name: Verify the draft and publish
         shell: bash
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
           api="repos/$GITHUB_REPOSITORY"
           tag_object=$(gh api "$api/git/ref/tags/$RELEASE_TAG" --jq .object.sha)
-          tag_commit=$(gh api "$api/git/tags/$tag_object" --jq .object.sha)
-          test "$tag_commit" = "$RELEASE_COMMIT"
+          test "$(gh api "$api/git/tags/$tag_object" --jq .object.sha)" = "$RELEASE_COMMIT"
 
-          gh api "$api/releases?per_page=100" --paginate --jq ".[] | select(.tag_name == \"$RELEASE_TAG\")" |
-            jq -se --arg deb "$RELEASE_DEB" '
-              select(length == 1) | .[0] |
-              select((.assets | map(.name) | sort) == ([$deb, "SHA256SUMS"] | sort))
-            ' > preview.json
-          release_id=$(jq -er .id preview.json)
-          jq -c '{id,tag_name,draft,prerelease,assets: [.assets[] | {name,size,digest}]}' preview.json
+          release_id=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json databaseId --jq .databaseId)
+          [[ "$release_id" =~ ^[0-9]+$ ]]
+          endpoint="$api/releases/$release_id"
+          gh api "$endpoint" > draft.json
+          jq -c '{id,tag_name,draft,prerelease}' draft.json
+          jq -e --arg tag "$RELEASE_TAG" '.tag_name == $tag and .draft' draft.json > /dev/null
 
-          for name in "$RELEASE_DEB" SHA256SUMS; do
+          for name in "$RELEASE_DEB" SHA256SUMS RELEASE-NOTES.md; do
             gh api "$api/contents/.release-preview/$name?ref=$GITHUB_SHA" --jq .content | base64 --decode > "$name"
-            expected="sha256:$(sha256sum "$name" | cut -d ' ' -f1)"
-            digest=$(jq -r --arg name "$name" '.assets[] | select(.name == $name) | .digest // empty' preview.json)
-            if [[ -n "$digest" ]]; then
-              test "$expected" = "$digest"
-            else
-              asset_id=$(jq -er --arg name "$name" '.assets[] | select(.name == $name) | .id' preview.json)
-              gh api -H 'Accept: application/octet-stream' "$api/releases/assets/$asset_id" > "$name.uploaded"
-              cmp "$name" "$name.uploaded"
-            fi
           done
           sha256sum --check SHA256SUMS
 
-          if jq -e .draft preview.json > /dev/null; then
-            gh api --method PATCH "$api/releases/$release_id" -F draft=false -F prerelease=true -f make_latest=false > preview.json
+          gh api "$endpoint/assets" > assets.json
+          jq -c '[.[] | {name,size,digest}]' assets.json
+          jq -e 'length == 2 and ([.[] | select(.name | endswith(".deb"))] | length == 1) and ([.[] | select(.name == "SHA256SUMS")] | length == 1)' assets.json > /dev/null
+          deb_name=$(jq -er '.[] | select(.name | endswith(".deb")) | .name' assets.json)
+          [[ "$deb_name" =~ ^ytsuken_[A-Za-z0-9._~+-]+\.deb$ ]]
+
+          verify_asset() {
+            local name=$1 source=$2 digest asset_id
+            digest=$(jq -r --arg name "$name" '.[] | select(.name == $name) | .digest // empty' assets.json)
+            if [[ -n "$digest" ]]; then
+              test "$digest" = "sha256:$(sha256sum "$source" | cut -d ' ' -f1)"
+            else
+              asset_id=$(jq -er --arg name "$name" '.[] | select(.name == $name) | .id' assets.json)
+              gh api -H 'Accept: application/octet-stream' "$api/releases/assets/$asset_id" > verified-asset
+              cmp "$source" verified-asset
+            fi
+          }
+          verify_asset "$deb_name" "$RELEASE_DEB"
+
+          if [[ "$deb_name" != "$RELEASE_DEB" ]]; then
+            verify_asset SHA256SUMS SHA256SUMS
+            printf '%s  %s\n' "$(sha256sum "$RELEASE_DEB" | cut -d ' ' -f1)" "$deb_name" > SHA256SUMS
+            gh release upload "$RELEASE_TAG" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber
+            gh api "$endpoint/assets" > assets.json
+            python3 -c 'from pathlib import Path; import sys; p = Path(sys.argv[1]); p.write_text(p.read_text().replace(sys.argv[2], sys.argv[3]))' RELEASE-NOTES.md "$RELEASE_DEB" "$deb_name"
           fi
-          jq -e 'select(.prerelease and (.draft | not)) | {html_url,tag_name,assets:[.assets[]|{name,digest,browser_download_url}]}' preview.json
+          verify_asset SHA256SUMS SHA256SUMS
+
+          gh api --method PATCH "$endpoint" -F draft=false -F prerelease=true -f make_latest=false -F body=@RELEASE-NOTES.md |
+            jq -e 'select(.prerelease and (.draft | not)) | {html_url,tag_name}'
