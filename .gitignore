@@ -6,3 +6,4 @@ build/
 dist/
 /debian/files
 /debian/smeni-layout/
+/.agent/
