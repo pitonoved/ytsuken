@@ -1,0 +1,49 @@
+name: Publish Ytsuken 0.1.40 preview
+
+'on':
+  push:
+    branches:
+      - codex/ytsuken-release-preview-0.1.40-3
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: github.repository == 'pitonoved/ytsuken'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: v0.1.40-preview.3
+      RELEASE_COMMIT: 56c95f6f29adacc9f536ff1844565e7d9302ba9c
+      RELEASE_DEB: ytsuken_0.1.40-1~preview3_all.deb
+    steps:
+      - name: Verify the tag, then upload and publish
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          tag_object=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq .object.sha)
+          tag_commit=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_object" --jq .object.sha)
+          test "$tag_commit" = "$RELEASE_COMMIT"
+
+          for name in "$RELEASE_DEB" SHA256SUMS RELEASE-NOTES.md; do
+            gh api "repos/$GITHUB_REPOSITORY/contents/.release-preview/$name?ref=$GITHUB_SHA" --jq .content | base64 --decode > "$name"
+          done
+          sha256sum --check SHA256SUMS
+
+          gh release create "$RELEASE_TAG" "$RELEASE_DEB" SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease \
+            --title "Йцукен 0.1.40 · предварительная сборка" --notes-file RELEASE-NOTES.md
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets |
+            jq -e --arg deb "$RELEASE_DEB" '
+              .isDraft and .isPrerelease
+              and ([.assets[].name] | sort) == ([$deb, "SHA256SUMS"] | sort)
+              and all(.assets[]; .state == "uploaded")
+            '
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft,isPrerelease,assets |
+            jq -e 'select(.isPrerelease and (.isDraft | not))'
