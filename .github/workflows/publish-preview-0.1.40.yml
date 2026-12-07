@@ -21,29 +21,39 @@ jobs:
       RELEASE_COMMIT: 56c95f6f29adacc9f536ff1844565e7d9302ba9c
       RELEASE_DEB: ytsuken_0.1.40-1~preview3_all.deb
     steps:
-      - name: Verify the tag, then upload and publish
+      - name: Verify the tag and draft assets, then publish
         shell: bash
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          tag_object=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq .object.sha)
-          tag_commit=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$tag_object" --jq .object.sha)
+          api="repos/$GITHUB_REPOSITORY"
+          tag_object=$(gh api "$api/git/ref/tags/$RELEASE_TAG" --jq .object.sha)
+          tag_commit=$(gh api "$api/git/tags/$tag_object" --jq .object.sha)
           test "$tag_commit" = "$RELEASE_COMMIT"
 
-          for name in "$RELEASE_DEB" SHA256SUMS RELEASE-NOTES.md; do
-            gh api "repos/$GITHUB_REPOSITORY/contents/.release-preview/$name?ref=$GITHUB_SHA" --jq .content | base64 --decode > "$name"
+          gh api "$api/releases?per_page=100" --paginate --jq ".[] | select(.tag_name == \"$RELEASE_TAG\")" |
+            jq -se --arg deb "$RELEASE_DEB" '
+              select(length == 1) | .[0] |
+              select((.assets | map(.name) | sort) == ([$deb, "SHA256SUMS"] | sort))
+            ' > preview.json
+          release_id=$(jq -er .id preview.json)
+          jq -c '{id,tag_name,draft,prerelease,assets: [.assets[] | {name,size,digest}]}' preview.json
+
+          for name in "$RELEASE_DEB" SHA256SUMS; do
+            gh api "$api/contents/.release-preview/$name?ref=$GITHUB_SHA" --jq .content | base64 --decode > "$name"
+            expected="sha256:$(sha256sum "$name" | cut -d ' ' -f1)"
+            digest=$(jq -r --arg name "$name" '.assets[] | select(.name == $name) | .digest // empty' preview.json)
+            if [[ -n "$digest" ]]; then
+              test "$expected" = "$digest"
+            else
+              asset_id=$(jq -er --arg name "$name" '.assets[] | select(.name == $name) | .id' preview.json)
+              gh api -H 'Accept: application/octet-stream' "$api/releases/assets/$asset_id" > "$name.uploaded"
+              cmp "$name" "$name.uploaded"
+            fi
           done
           sha256sum --check SHA256SUMS
 
-          gh release create "$RELEASE_TAG" "$RELEASE_DEB" SHA256SUMS \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease \
-            --title "Йцукен 0.1.40 · предварительная сборка" --notes-file RELEASE-NOTES.md
-          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets |
-            jq -e --arg deb "$RELEASE_DEB" '
-              .isDraft and .isPrerelease
-              and ([.assets[].name] | sort) == ([$deb, "SHA256SUMS"] | sort)
-              and all(.assets[]; .state == "uploaded")
-            '
-          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
-          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json url,isDraft,isPrerelease,assets |
-            jq -e 'select(.isPrerelease and (.isDraft | not))'
+          if jq -e .draft preview.json > /dev/null; then
+            gh api --method PATCH "$api/releases/$release_id" -F draft=false -F prerelease=true -f make_latest=false > preview.json
+          fi
+          jq -e 'select(.prerelease and (.draft | not)) | {html_url,tag_name,assets:[.assets[]|{name,digest,browser_download_url}]}' preview.json
