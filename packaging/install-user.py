@@ -13,16 +13,14 @@ import tempfile
 import zipapp
 from pathlib import Path
 from xml.etree import ElementTree
-from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from smeni_layout import APP_NAME, ENGINE_NAME
+from smeni_layout import APP_NAME, APP_SLUG
 from smeni_layout.autostart import desktop_exec
-from smeni_layout.text_dictionaries import TEXT_DICTIONARIES, text_dictionaries_path
 
 PYTHON = Path("/usr/bin/python3")
-NAME = ENGINE_NAME
+NAME = APP_SLUG
 RUNTIME_FILES = {
     "usr/bin/ibus-daemon": "ibus-daemon",
     "usr/libexec/ibus-engine-simple": "ibus-engine-simple",
@@ -93,27 +91,11 @@ if {private_ibus!r}:
     os.environ["GI_TYPELIB_PATH"] = str(runtime) + (os.pathsep + typelibs if typelibs else "")
     session = os.environ.get("XDG_RUNTIME_DIR")
     if session:
-        socket = Path(session) / "smeni-layout" / "ibus.sock"
+        socket = Path(session) / {APP_SLUG!r} / "ibus.sock"
         os.environ.setdefault("IBUS_ADDRESS", f"unix:path={{socket}}")
     args = ["--dictionary-dir", str(runtime / "dictionaries")]
 os.execv({str(PYTHON)!r}, [{str(PYTHON)!r}, str(bundle / "app.pyz"), *args, *sys.argv[1:]])
 '''.encode()
-
-
-def migrate_text_dictionaries(data: Path) -> None:
-    previous = data / NAME / "0.1.13" / "app.pyz"
-    destination = text_dictionaries_path(data)
-    if not previous.is_file() or destination.exists():
-        return
-
-    with ZipFile(previous) as archive, tempfile.TemporaryDirectory(dir=destination.parent) as temporary:
-        extracted = Path(temporary) / destination.name
-        extracted.mkdir(mode=0o700)
-        for key in ("en", "ru", "yo"):
-            filename = TEXT_DICTIONARIES[key].filename
-            (extracted / filename).write_bytes(archive.read(f"smeni_layout/data/{filename}"))
-        if not destination.exists():
-            extracted.rename(destination)
 
 
 def referenced_versions(data: Path, ibus_root: Path | None) -> set[str]:
@@ -217,7 +199,6 @@ def install(data: Path, bin_dir: Path, ibus_root: Path | None) -> str:
             put(bundle / "kde-ibus", (staging / "kde-ibus").read_bytes(), 0o755)
         put(bundle / "app.pyz", archive.read_bytes())
 
-    migrate_text_dictionaries(data)
     executable = bin_dir / NAME
     put(executable, launcher(bundle, ibus_root is not None), 0o755)
     icon = data / "icons/hicolor/scalable/apps" / f"{NAME}.svg"

@@ -25,4 +25,4 @@
 
 `cspell-software-terms.txt` содержит термины, названия программ, сетевую лексику, веб-сервисы и аббревиатуры из `@cspell/dict-software-terms` 5.4.11. Лицензия MIT поставляется в файле `CSpell-MIT.txt`. Оставлены отдельные записи длиной от 4 до 96 символов с латинскими буквами, цифрами и дефисами. При наборе Йцукен учитывает начало этих терминов при принятии решения о смене раскладки. [Релиз CSpell 5.4.11](https://registry.npmjs.org/@cspell%2fdict-software-terms/5.4.11)
 
-Файлы скачиваются из указанных релизов. Резервный источник для таблиц LibreOffice предоставляется [FreeDesktop](https://cgit.freedesktop.org/libreoffice/core/). Приложение сверяет размер и SHA-256 исходника. Преобразованные словари хранятся в `$XDG_DATA_HOME/smeni-layout/text-dictionaries` (обычно `~/.local/share/smeni-layout/text-dictionaries`).
+Файлы скачиваются из указанных релизов. Резервный источник для таблиц LibreOffice предоставляется [FreeDesktop](https://cgit.freedesktop.org/libreoffice/core/). Приложение сверяет размер и SHA-256 исходника. Преобразованные словари хранятся в `$XDG_DATA_HOME/ytsuken/text-dictionaries` (обычно `~/.local/share/ytsuken/text-dictionaries`).

@@ -17,7 +17,7 @@ from PyQt6.QtWidgets import (
     QStyle, QSystemTrayIcon, QVBoxLayout, QWidget,
 )
 
-from . import APP_NAME, ENGINE_NAME, __version__
+from . import APP_NAME, APP_SLUG, ENGINE_NAME, __version__
 from .desktop_session import DesktopSession
 from .profile_editor import ProfileEditor
 from .settings import AppMode, load_preferences, settings_path, word_exceptions
@@ -33,7 +33,7 @@ BRAND_PEAR = "#dceb90"
 
 
 def app_icon() -> QIcon:
-    artwork = files(__package__).joinpath("data", f"{ENGINE_NAME}.svg").read_bytes()
+    artwork = files(__package__).joinpath("data", f"{APP_SLUG}.svg").read_bytes()
     pixmap = QPixmap()
     if pixmap.loadFromData(artwork):
         return QIcon(pixmap)
@@ -564,7 +564,7 @@ def run(dictionaries: Sequence[Path], *, tray_only: bool = False, autostart: boo
         raise RuntimeError("Для окна настроек нужен графический сеанс Linux.")
     app = QApplication([sys.argv[0]])
     app.setApplicationName(APP_NAME)
-    app.setDesktopFileName(ENGINE_NAME)
+    app.setDesktopFileName(APP_SLUG)
     app.setWindowIcon(app_icon())
     app.setQuitOnLastWindowClosed(False)
 

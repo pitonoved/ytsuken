@@ -28,7 +28,7 @@ from .text_rules import TextRules, rules_version, spelling_typos
 gi.require_version("IBus", "1.0")
 from gi.repository import GLib, IBus
 
-COMPONENT_NAME = "org.freedesktop.IBus.SmeniLayout"
+COMPONENT_NAME = "org.freedesktop.IBus.Ytsuken"
 FALLBACK_ENGINE = "xkb:us::eng"
 BUS_NAME_DO_NOT_QUEUE = 4
 BUS_NAME_PRIMARY_OWNER = 1
@@ -942,7 +942,7 @@ class EngineService:
                 corrector,
                 input_state,
                 engine_name=name,
-                object_path=f"/org/freedesktop/IBus/SmeniLayout/Engine{next(paths)}",
+                object_path=f"/org/freedesktop/IBus/Ytsuken/Engine{next(paths)}",
                 connection=connection,
             )
 

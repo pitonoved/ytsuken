@@ -25,7 +25,7 @@ class DesktopSessionTests(unittest.TestCase):
     def setUp(self):
         self.directory = Path(self.enterContext(TemporaryDirectory()))
         self.enterContext(patch.dict(os.environ, {"XDG_DATA_HOME": str(self.directory / "data")}))
-        self.path = self.directory / "config" / "smeni-layout" / "settings.json"
+        self.path = self.directory / "config" / "ytsuken" / "settings.json"
 
     def session(self):
         session = DesktopSession(self.path, (), self.app)
@@ -64,7 +64,7 @@ class DesktopSessionTests(unittest.TestCase):
 
     def test_dictionary_status_distinguishes_invalid_legacy_and_replaced_files(self):
         session = self.session()
-        directory = self.directory / "data" / "smeni-layout" / "text-dictionaries"
+        directory = self.directory / "data" / "ytsuken" / "text-dictionaries"
         directory.mkdir(parents=True)
         dictionary = directory / TEXT_DICTIONARIES["en"].filename
         self.assertEqual(session.dictionary_status("en"), ("missing", None))

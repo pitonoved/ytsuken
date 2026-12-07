@@ -19,7 +19,7 @@ class PreferencesTests(unittest.TestCase):
 
     def test_changes_survive_restart(self):
         with TemporaryDirectory() as directory:
-            path = Path(directory) / "smeni-layout" / "settings.json"
+            path = Path(directory) / "ytsuken" / "settings.json"
             profiles = {"org.kde.kate": AppMode.MANUAL}
             shortcut = ManualShortcut("Ctrl+Alt+J", 36, ord("j"), int(Modifier.CTRL | Modifier.ALT))
             for preferences in (Preferences(False), Preferences(True, ("ООО", "GitHub"), profiles, shortcut)):

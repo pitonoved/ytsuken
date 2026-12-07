@@ -11,7 +11,7 @@ class SoundFeedbackTests(unittest.TestCase):
     def test_reads_the_selected_kde_theme_from_the_configuration_directory(self):
         with TemporaryDirectory() as directory:
             config = Path(directory)
-            settings = config / "smeni-layout/settings.json"
+            settings = config / "ytsuken/settings.json"
             with patch("smeni_layout.sound_feedback.settings_path", return_value=settings):
                 self.assertEqual(_system_sound_theme(), b"")
                 (config / "kdeglobals").write_text("[Sounds]\nTheme=oxygen\n", encoding="utf-8")

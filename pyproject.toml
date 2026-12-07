@@ -1,16 +1,22 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "smeni-layout"
+name = "ytsuken"
 dynamic = ["version"]
 description = "Automatic Russian and English keyboard layout correction for Linux"
 readme = "README.md"
 requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+
+[project.urls]
+Homepage = "https://github.com/pitonoved/ytsuken"
+Issues = "https://github.com/pitonoved/ytsuken/issues"
 
 [project.scripts]
-smeni-layout = "smeni_layout.__main__:main"
+ytsuken = "smeni_layout.__main__:main"
 
 [tool.setuptools]
 packages = ["smeni_layout"]

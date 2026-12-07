@@ -1,18 +1,39 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: Ytsuken
+Source: https://github.com/pitonoved/ytsuken
 
 Files: *
-Copyright: 2026 Ytsuken contributors
-License: LicenseRef-Unlicensed
- This preview is for local testing. The project license is pending confirmation
- from the copyright holder.
-
-Files: smeni_layout/data/CSpell-MIT.txt smeni_layout/data/Eyo-MIT.txt
-Copyright: The respective upstream authors
+Copyright: 2026 Igor Kagansky
 License: MIT
- See the corresponding upstream license texts installed in the application data.
+
+Files: smeni_layout/data/CSpell-MIT.txt
+Copyright: 2017-2025 Street Side Software
+License: MIT
+
+Files: smeni_layout/data/Eyo-MIT.txt
+Copyright: 2026 Denis Seleznev
+License: MIT
 
 Files: smeni_layout/data/LibreOffice-*.txt
 Copyright: Oracle and/or its affiliates, LibreOffice contributors and/or their affiliates
 License: MPL-2.0 and Apache-2.0
  See the upstream notices and license texts installed in the application data.
+
+License: MIT
+ Permission is hereby granted, free of charge, to any person obtaining a copy
+ of this software and associated documentation files (the "Software"), to deal
+ in the Software without restriction, including without limitation the rights
+ to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ copies of the Software, and to permit persons to whom the Software is
+ furnished to do so, subject to the following conditions:
+ .
+ The above copyright notice and this permission notice shall be included in all
+ copies or substantial portions of the Software.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ SOFTWARE.

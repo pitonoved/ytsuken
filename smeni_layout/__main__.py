@@ -5,15 +5,15 @@ import resource
 import sys
 from pathlib import Path
 
-from . import APP_NAME, __version__
+from . import APP_NAME, APP_SLUG, __version__
 from .core import Corrector, Layout
 from .dictionaries import load_corrector
 from .settings import load_preferences, settings_path
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=f"{APP_NAME} — автокоррекция EN ↔ RU для Linux.")
-    parser.add_argument("--version", action="version", version=f"smeni-layout {__version__}")
+    parser = argparse.ArgumentParser(prog=APP_SLUG, description=f"{APP_NAME} — автокоррекция EN ↔ RU для Linux.")
+    parser.add_argument("--version", action="version", version=f"{APP_SLUG} {__version__}")
     parser.add_argument("--dictionary-dir", action="append", type=Path, default=[], help="каталог словарей Hunspell")
     commands = parser.add_subparsers(dest="command")
     gui = commands.add_parser("gui", help="открыть настройки и значок в трее (по умолчанию)")
@@ -25,7 +25,7 @@ def main(argv: list[str] | None = None) -> int:
     check.add_argument("word")
     commands.add_parser("ibus", help="зарегистрировать метод ввода в IBus на время работы процесса")
     select = commands.add_parser("select", help="выбрать метод ввода в текущем сеансе IBus")
-    select.add_argument("engine", nargs="?", help="имя метода ввода (по умолчанию smeni-layout)")
+    select.add_argument("engine", nargs="?", help="имя метода ввода (по умолчанию «Йцукен»)")
     args = parser.parse_args(argv)
 
     if args.command == "demo":

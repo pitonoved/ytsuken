@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>local.ytsuken.Ytsuken</id>
+  <id>io.github.pitonoved.ytsuken</id>
   <metadata_license>CC0-1.0</metadata_license>
-  <project_license>LicenseRef-Unlicensed</project_license>
+  <project_license>MIT</project_license>
   <name>Ytsuken</name>
   <name xml:lang="ru">Йцукен</name>
-  <developer>
+  <developer id="io.github.pitonoved">
     <name>Ytsuken contributors</name>
   </developer>
   <summary>Corrects words typed in the wrong keyboard layout</summary>
@@ -16,13 +16,34 @@
     <p>The application uses IBus in KDE Plasma Wayland. It processes typing locally and accesses the network when you download optional dictionaries. The settings window is in Russian.</p>
     <p xml:lang="ru">Приложение использует IBus в KDE Plasma Wayland. Ввод обрабатывается локально. Сеть используется при скачивании дополнительных словарей.</p>
   </description>
-  <launchable type="desktop-id">smeni-layout.desktop</launchable>
+  <url type="homepage">https://github.com/pitonoved/ytsuken</url>
+  <url type="bugtracker">https://github.com/pitonoved/ytsuken/issues</url>
+  <url type="vcs-browser">https://github.com/pitonoved/ytsuken</url>
+  <launchable type="desktop-id">ytsuken.desktop</launchable>
+  <screenshots>
+    <screenshot type="default">
+      <caption>General settings</caption>
+      <caption xml:lang="ru">Основные настройки</caption>
+      <image width="920" height="518">https://raw.githubusercontent.com/pitonoved/ytsuken/main/packaging/screenshots/general.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Keyboard shortcuts</caption>
+      <caption xml:lang="ru">Горячие клавиши</caption>
+      <image width="920" height="518">https://raw.githubusercontent.com/pitonoved/ytsuken/main/packaging/screenshots/shortcuts.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Corrections and dictionaries</caption>
+      <caption xml:lang="ru">Исправления и словари</caption>
+      <image width="960" height="600">https://raw.githubusercontent.com/pitonoved/ytsuken/main/packaging/screenshots/dictionaries.png</image>
+    </screenshot>
+  </screenshots>
   <supports>
     <control>keyboard</control>
     <control>pointing</control>
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release type="development" version="0.1.40" date="2026-12-07"/>
     <release type="development" version="0.1.39" date="2026-12-07"/>
   </releases>
 </component>

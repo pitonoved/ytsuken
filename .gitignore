@@ -5,5 +5,5 @@ __pycache__/
 build/
 dist/
 /debian/files
-/debian/smeni-layout/
+/debian/ytsuken/
 /.agent/

@@ -9,6 +9,7 @@ from enum import StrEnum
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from . import APP_SLUG
 from .core import MAX_TOKEN_LENGTH
 from .local_files import read_regular_file
 from .shortcut import DEFAULT_SHORTCUT, DEFAULT_UNDO_SHORTCUT, ManualShortcut, ShortcutAction, pause_shortcut
@@ -77,7 +78,7 @@ def settings_path() -> Path:
     directory = Path(os.environ.get("XDG_CONFIG_HOME", ""))
     if not directory.is_absolute():
         directory = Path.home() / ".config"
-    return directory / "smeni-layout" / "settings.json"
+    return directory / APP_SLUG / "settings.json"
 
 
 def load_preferences(path: Path, *, for_import: bool = False) -> Preferences:

@@ -9,13 +9,14 @@ from time import monotonic
 
 from gi.repository import Gio, GLib
 
+from . import APP_SLUG
 from .settings import app_id
 
 _SERVICE = "org.kde.KWin"
 _SCRIPTING = "org.kde.kwin.Scripting"
-_SCRIPT = "smeni-layout-applications"
-_PATH = "/org/freedesktop/IBus/SmeniLayout/KWin"
-_INTERFACE = "org.freedesktop.IBus.SmeniLayout.KWin"
+_SCRIPT = f"{APP_SLUG}-applications"
+_PATH = "/org/freedesktop/IBus/Ytsuken/KWin"
+_INTERFACE = "org.freedesktop.IBus.Ytsuken.KWin"
 _TIMEOUT_MS = 1000
 _REPEAT_GAP_SECONDS = 0.25
 _INTROSPECTION = f"""<node><interface name="{_INTERFACE}">
@@ -56,7 +57,7 @@ if (pauseShortcut) {
 
 
 def _pause_action_id(key: str) -> str:
-    base = "smeni-layout-toggle-automatic"
+    base = f"{APP_SLUG}-toggle-automatic"
     if key == "Ctrl+Alt+P":
         return base
     if key == "Ctrl+Alt+Shift+P":
@@ -108,7 +109,7 @@ class KdeApplications:
         try:
             if self._call("isScriptLoaded", "(s)", _SCRIPT):
                 self._call("unloadScript", "(s)", _SCRIPT)
-            with TemporaryDirectory(prefix="smeni-layout-kwin-") as directory:
+            with TemporaryDirectory(prefix=f"{APP_SLUG}-kwin-") as directory:
                 script = Path(directory) / "applications.js"
                 destination = json.dumps(self._connection.get_unique_name())
                 pause_key, pause_action = map(json.dumps, (self._pause_key, self._pause_action))

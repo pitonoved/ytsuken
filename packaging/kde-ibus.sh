@@ -8,7 +8,7 @@ if [[ -z ${WAYLAND_SOCKET:-} || -z ${XDG_RUNTIME_DIR:-} ]]; then
 fi
 
 runtime=$(dirname -- "$0")/runtime
-session_dir=$XDG_RUNTIME_DIR/smeni-layout
+session_dir=$XDG_RUNTIME_DIR/ytsuken
 mkdir -m 700 -p -- "$session_dir"
 exec 9>"$session_dir/ibus.lock"
 flock -n 9 || exit 1

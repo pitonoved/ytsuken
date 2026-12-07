@@ -12,10 +12,10 @@ class AutostartTests(unittest.TestCase):
     def test_enable_and_disable_for_current_user(self):
         with TemporaryDirectory() as directory:
             config = Path(directory)
-            path = autostart_path(config / "smeni-layout/settings.json")
-            self.assertEqual(path, config / "autostart/smeni-layout.desktop")
+            path = autostart_path(config / "ytsuken/settings.json")
+            self.assertEqual(path, config / "autostart/ytsuken.desktop")
             self.assertFalse(is_autostart_enabled(path))
-            launcher = config / "Моя папка 100%" / "smeni-layout"
+            launcher = config / "Моя папка 100%" / "ytsuken"
             with patch.dict(os.environ, {"SMENI_LAYOUT_LAUNCHER": str(launcher)}):
                 set_autostart(path, True, ())
             self.assertTrue(is_autostart_enabled(path))

@@ -7,16 +7,16 @@ cd "$root"
 mode=${1:-binary}
 case "$mode" in
     binary) build_flags=(-b -us -uc) ;;
-    source) build_flags=(-S -us -uc) ;;
+    source) build_flags=(-S -sa -us -uc) ;;
     *) printf 'Usage: %s [binary|source]\n' "$0" >&2; exit 2 ;;
 esac
 
-name=smeni-layout
-version=$(python3 -B -m smeni_layout --version)
-version=${version##* }
+name=$(dpkg-parsechangelog --show-field Source)
+app_version=$(python3 -B -m smeni_layout --version)
 debian_version=$(dpkg-parsechangelog --show-field Version)
-if [[ ${debian_version%-*} != "$version" ]]; then
-    printf 'Version mismatch between the application and debian/changelog\n' >&2
+version=${debian_version%-*}
+if [[ $app_version != "$name $version" ]]; then
+    printf 'Package name or version mismatch between the application and debian/changelog\n' >&2
     exit 1
 fi
 
@@ -24,10 +24,7 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 orig=${name}_${version}.orig.tar.gz
 epoch=$(dpkg-parsechangelog --show-field Timestamp)
-sources=(README.md pyproject.toml smeni_layout tests packaging)
-if [[ -f LICENSE ]]; then
-    sources+=(LICENSE)
-fi
+sources=(LICENSE README.md pyproject.toml smeni_layout tests packaging)
 tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner \
     --exclude=__pycache__ --exclude='*.pyc' \
     --transform="s,^,$name-$version/," \
@@ -46,7 +43,9 @@ if [[ ${SMENI_LAYOUT_USE_LOCAL_GI:-0} == 1 ]]; then
 fi
 
 (cd "$source_dir" && dpkg-buildpackage "${build_flags[@]}")
-mkdir -p "$root/dist"
+destination=$root/dist/$debian_version
+mkdir -p "$destination"
 for artifact in "$work"/${name}_*; do
-    cp -- "$artifact" "$root/dist/"
+    cp -- "$artifact" "$destination/"
 done
+printf 'Build artifacts: %s\n' "$destination"

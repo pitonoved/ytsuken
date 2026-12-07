@@ -7,7 +7,7 @@ from configparser import ConfigParser, Error
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from . import APP_NAME, ENGINE_NAME
+from . import APP_NAME, APP_SLUG
 
 
 def desktop_exec(arguments: Sequence[str]) -> str:
@@ -20,7 +20,7 @@ def desktop_exec(arguments: Sequence[str]) -> str:
 
 
 def autostart_path(settings_file: Path) -> Path:
-    return settings_file.parent.parent / "autostart" / f"{ENGINE_NAME}.desktop"
+    return settings_file.parent.parent / "autostart" / f"{APP_SLUG}.desktop"
 
 
 def is_autostart_enabled(path: Path) -> bool:
@@ -53,7 +53,7 @@ def set_autostart(path: Path, enabled: bool, dictionary_dirs: Sequence[Path]) ->
 
     command, directory = _launch_command(dictionary_dirs)
     entry = (
-        f"[Desktop Entry]\nType=Application\nName={APP_NAME}\nIcon={ENGINE_NAME}\n"
+        f"[Desktop Entry]\nType=Application\nName={APP_NAME}\nIcon={APP_SLUG}\n"
         f"Exec={desktop_exec(command)}\nTerminal=false\n"
     )
     if directory is not None:

@@ -16,7 +16,7 @@ from tempfile import NamedTemporaryFile
 from urllib.request import urlopen
 from xml.etree import ElementTree
 
-from . import ENGINE_NAME
+from . import APP_SLUG
 from .kartaslov import (
     KARTASLOV_ATTRIBUTION, KARTASLOV_ATTRIBUTION_FILE, KARTASLOV_LEGACY_FILE, KARTASLOV_REVISION,
     parse_kartaslov, read_kartaslov,
@@ -89,7 +89,7 @@ def text_dictionaries_path(data_home: Path | None = None) -> Path:
         data_home = Path(os.environ.get("XDG_DATA_HOME", ""))
         if not data_home.is_absolute():
             data_home = Path.home() / ".local/share"
-    return data_home / ENGINE_NAME / "text-dictionaries"
+    return data_home / APP_SLUG / "text-dictionaries"
 
 
 def _typo_lines(dictionary: str, payload: bytes) -> list[str]:

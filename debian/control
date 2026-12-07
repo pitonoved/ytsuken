@@ -1,12 +1,13 @@
-Source: smeni-layout
+Source: ytsuken
 Section: utils
 Priority: optional
 Maintainer: Igor Kagansky <Igor.Kagansky@innostage-group.ru>
 Build-Depends: dpkg-dev, python3 (>= 3.11), python3-gi, gir1.2-ibus-1.0, python3-pyqt6
 Standards-Version: 4.7.3
 Rules-Requires-Root: no
+Homepage: https://github.com/pitonoved/ytsuken
 
-Package: smeni-layout
+Package: ytsuken
 Architecture: all
 Depends: python3 (>= 3.11), python3-gi, gir1.2-ibus-1.0, ibus,
  python3-pyqt6, qt6-wayland, qt6-svg-plugins,

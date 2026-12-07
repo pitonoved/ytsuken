@@ -5,7 +5,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from configparser import ConfigParser, Error
 from enum import StrEnum
 
-from . import APP_NAME, ENGINE_NAME
+from . import APP_NAME, APP_SLUG
 from .settings import settings_path
 
 
@@ -59,7 +59,7 @@ class SoundFeedback:
             if library.ca_context_create(ctypes.byref(self._context)) < 0:
                 return
             library.ca_context_change_props(
-                self._context, b"application.name", APP_NAME.encode(), b"application.id", ENGINE_NAME.encode(), None,
+                self._context, b"application.name", APP_NAME.encode(), b"application.id", APP_SLUG.encode(), None,
             )
             self._theme = _system_sound_theme()
             self._library = library

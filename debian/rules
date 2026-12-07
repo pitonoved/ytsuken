@@ -1,6 +1,6 @@
 #!/usr/bin/make -f
 
-package := smeni-layout
+package := ytsuken
 stage := debian/$(package)
 private := $(stage)/usr/lib/$(package)
 doc := $(stage)/usr/share/doc/$(package)
@@ -21,10 +21,10 @@ binary-indep: build-indep
 	ln -s ../lib/$(package)/launch.py $(stage)/usr/bin/$(package)
 	install -m644 -Dt $(private)/smeni_layout smeni_layout/*.py
 	install -m644 -Dt $(private)/smeni_layout/data smeni_layout/data/*.txt smeni_layout/data/SOURCES.md smeni_layout/data/*.svg
-	install -Dm644 packaging/smeni-layout.desktop $(stage)/usr/share/applications/$(package).desktop
-	install -Dm644 smeni_layout/data/smeni-layout.svg $(stage)/usr/share/icons/hicolor/scalable/apps/$(package).svg
-	install -Dm644 packaging/local.ytsuken.Ytsuken.metainfo.xml $(stage)/usr/share/metainfo/local.ytsuken.Ytsuken.metainfo.xml
-	install -m644 -Dt $(doc) README.md debian/copyright
+	install -Dm644 packaging/$(package).desktop $(stage)/usr/share/applications/$(package).desktop
+	install -Dm644 smeni_layout/data/$(package).svg $(stage)/usr/share/icons/hicolor/scalable/apps/$(package).svg
+	install -m644 -Dt $(stage)/usr/share/metainfo packaging/io.github.pitonoved.ytsuken.metainfo.xml
+	install -m644 -Dt $(doc) README.md LICENSE debian/copyright
 	gzip -n -9 < debian/changelog > $(doc)/changelog.Debian.gz
 	install -d $(stage)/DEBIAN
 	dpkg-gencontrol -P$(stage)
